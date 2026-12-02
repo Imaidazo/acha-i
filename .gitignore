@@ -1,0 +1,24 @@
+# Xcode / Swift
+build/
+DerivedData/
+.build/
+.swiftpm/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.moved-aside
+# Artefatos gerados
+*.app
+*.dmg
+*.zip
+*.ipa
+*.xcarchive
+# Sistema e segredos
+.DS_Store
+._*
+.env
+.env.*
+*.p12
+*.pem
+*.cer
+*.mobileprovision

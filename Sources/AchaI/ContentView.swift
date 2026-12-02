@@ -1,0 +1,718 @@
+import AchaiCore
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ContentView: View {
+    @Bindable var model: SearchModel
+    @State private var volumes = FolderNode.volumes()
+    @State private var selection: FolderNode?
+    private let trashNode = FolderNode(url: Trash.home, name: String(localized: "Lixeira"))
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                Section("Discos") {
+                    ForEach(volumes) { FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop) }
+                }
+                Section("Locais") {
+                    HStack {
+                        Label("Lixeira", systemImage: "trash")
+                            .contentShape(.rect)
+                            .simultaneousGesture(TapGesture().onEnded { clickedInTree(trashNode) })
+                        Spacer()
+                        Button("Limpar", action: model.emptyTrash)
+                            .buttonStyle(.borderless)
+                            .controlSize(.small)
+                            .help("Apagar de vez tudo o que está na Lixeira (pede confirmação)")
+                    }
+                    .tag(trashNode)
+                    // Dropping on the Trash sends there.
+                    .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: Trash.home) }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+        } detail: {
+            VStack(spacing: 0) {
+                if model.unreadable > 0 {
+                    FullDiskAccessBanner(count: model.unreadable)
+                }
+                switch model.viewMode {
+                case .icons: IconGridView(model: model)
+                case .list: ListModeView(model: model)
+                case .columns:
+                    if model.isSearchResult { SearchColumnsView(model: model) } else { ColumnBrowser(model: model) }
+                }
+                Divider()
+                if let focus = model.focusURL {
+                    PathBar(url: focus) { model.navigate(to: $0) }
+                        .padding(.horizontal, 16)
+                        .frame(height: 28)
+                    Divider()
+                }
+                StatusBar(model: model)
+            }
+        }
+        .searchable(text: $model.query, placement: .toolbar, prompt: Text(verbatim: String(localized: "*.PDF, A*.PDF, jogo.*")))
+        .onSubmit(of: .search) { model.run() }
+        .onChange(of: model.query) { _, text in
+            // Clearing the field goes back to the folder's contents.
+            if text.isEmpty { model.run() }
+        }
+        .onChange(of: selection) { _, node in
+            if let node, node.url != model.folder { model.navigate(to: node.url) }
+        }
+        .onChange(of: model.folder) { _, folder in
+            // Opened from the list: the tree no longer shows where we are.
+            if selection?.url != folder { selection = nil }
+        }
+        .onChange(of: model.includeSystem) { model.run() }
+        .toolbar { toolbar }
+        .navigationTitle(model.isTrash ? String(localized: "Lixeira") : model.folder.map(displayName) ?? "Acha.i")
+        .navigationSubtitle(model.folder?.path ?? String(localized: "Escolha um disco ou pasta à esquerda"))
+        .sheet(item: $model.sheet) { sheet in
+            switch sheet {
+            case .pickFolder(let mode, let urls):
+                FolderPickerSheet(mode: mode, items: urls, start: model.folder) { destination in
+                    if let destination { model.performTransfer(mode, urls, to: destination) } else { model.sheet = nil }
+                }
+            case .createFolder(let parent):
+                NameSheet(title: String(localized: "Criar pasta em “\(parent.lastPathComponent)”"), action: String(localized: "Criar"), initial: "",
+                          placeholder: FileOps.untitledFolder) {
+                    model.createFolder(in: parent, named: $0)
+                } onCancel: { model.sheet = nil }
+            case .info(let url):
+                InfoSheet(url: url) { model.sheet = nil; model.navigate(to: $0) } onClose: { model.sheet = nil }
+            }
+        }
+        .onAppear(perform: applyLaunchArguments)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button("Voltar", systemImage: "chevron.left", action: model.goBack)
+                .disabled(!model.canGoBack)
+                .help("Voltar à pasta anterior (⌘[)")
+            Button("Avançar", systemImage: "chevron.right", action: model.goForward)
+                .disabled(!model.canGoForward)
+                .help("Avançar para onde você estava antes de voltar (⌘])")
+            Button("Pasta acima", systemImage: "arrow.up", action: model.goUp)
+                .disabled(!model.canGoUp)
+                .help("Ir para a pasta que contém esta (⌘↑)")
+        }
+        ToolbarItemGroup(placement: .automatic) {
+            Button("Nova pasta", systemImage: "folder.badge.plus", action: model.newFolder)
+                .disabled(model.folder == nil)
+                .help("Criar uma pasta aqui (⇧⌘N)")
+            ShareButton(urls: model.selectedRows().map(\.url))
+            Button("Duplicados", systemImage: "doc.on.doc", action: model.findDuplicates)
+                .disabled(model.folder == nil || model.isTrash)
+                .help("Achar arquivos idênticos na pasta aberta (ou entre os resultados da busca) (⇧⌘D)")
+            Picker("Visualização", selection: $model.viewMode) {
+                ForEach(ViewMode.allCases) { mode in
+                    Label(mode.title, systemImage: mode.symbol).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .help("Ícones (⌘1), Lista (⌘2) ou Colunas com pré-visualização (⌘3)")
+        }
+    }
+
+    /// Every click in the tree lands here. The tap detector that catches a click on the folder
+    /// already selected also keeps the list from selecting on its own, so this does both: the
+    /// clicked folder is shown and becomes the focus for paste and new folder.
+    private func clickedInTree(_ node: FolderNode) {
+        if node.url == model.folder {
+            model.refocusRoot()
+        } else {
+            model.navigate(to: node.url)
+        }
+        selection = node
+    }
+
+    private func displayName(_ url: URL) -> String {
+        volumes.first { $0.url == url }?.name ?? url.lastPathComponent
+    }
+
+    /// For checking the window from the command line:
+    /// `--pasta <caminho> [--busca <padrão>] [--modo icones|lista|colunas] [--roteiro "a,b,…"]`.
+    /// Script steps, one per second: `sel:<nome>`, `col:<nome>` (pick in the next column),
+    /// `ir:<caminho>`, `info`, `renomear`, `copiar-para`, `previa`, `criar`, `copiar`,
+    /// `recortar`, `colar`, `duplicar`, `lixeira`, `lixeira-ver`, `devolver`.
+    private func applyLaunchArguments() {
+        let args = CommandLine.arguments
+        func value(_ flag: String) -> String? {
+            args.firstIndex(of: flag).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+        }
+        switch value("--modo") {
+        case "icones": model.viewMode = .icons
+        case "colunas": model.viewMode = .columns
+        default: break
+        }
+        guard let path = value("--pasta") else {
+            selection = volumes.first
+            return
+        }
+        model.navigate(to: URL(fileURLWithPath: path, isDirectory: true), remember: false)
+        if let pattern = value("--busca") {
+            model.query = pattern
+            model.run()
+        }
+        guard let script = value("--roteiro") else { return }
+        Task {
+            for step in script.split(separator: ",").map(String.init) {
+                try? await Task.sleep(for: .seconds(1.5))
+                let arg = step.split(separator: ":", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
+                @MainActor func find(_ name: String) -> URL? {
+                    if name.hasPrefix("/") { return URL(fileURLWithPath: name) }
+                    if let row = model.rows.first(where: { $0.name == name }) { return row.url }
+                    let base = model.columnPath.last.map { isFolder($0) ? $0 : $0.deletingLastPathComponent() } ?? model.folder
+                    return base?.appendingPathComponent(name)
+                }
+                switch step.split(separator: ":").first.map(String.init) ?? "" {
+                case "sel": model.selection = find(arg).map { [$0] } ?? []
+                case "col": model.pickInColumn(model.columnPath.count, find(arg))
+                case "clique-col0": model.pickInColumn(0, model.folder?.appendingPathComponent(arg))
+                case "clique-arvore": clickedInTree(volumes.first { $0.url == model.folder } ?? FolderNode(url: model.folder!))
+                case "arvore": selection = arg == "lixeira" ? trashNode : volumes.first { $0.name == arg }
+                case "ir": model.navigate(to: URL(fileURLWithPath: arg))
+                case "info": model.showInfo()
+                case "renomear": model.startRename()
+                case "copiar-para": model.transfer(.copy)
+                case "previa": model.quickLook()
+                case "criar": model.newFolder()
+                case "copiar": model.copyToPasteboard()
+                case "recortar": model.copyToPasteboard(cut: true)
+                case "colar": model.paste()
+                case "duplicados": model.findDuplicates()
+                case "clicar": TestClicks.click(rowNamed: arg, in: model)  // a real mouse click on that row
+                case "clique-duplo": TestClicks.click(rowNamed: arg, in: model, double: true)
+                case "esperar": try? await Task.sleep(for: .seconds(Double(arg) ?? 5))
+                case "copias": model.selectCopies()
+                case "remover-duplicados": model.removeAllDuplicates()
+                case "soltar": // soltar:<nome de pasta na lista ou 'lixeira'> — what is selected
+                    let urls = Array(model.selection)
+                    _ = model.drop(urls, into: arg == "lixeira" ? Trash.home : find(arg)!)
+                case "nome": // nome:<novo nome> — types in the in-place field and confirms
+                    if let url = model.editingURL { model.finishRename(url, to: arg) }
+                case "duplicar": model.duplicate()
+                case "lixeira": model.trash()
+                case "lixeira-ver": model.navigate(to: Trash.home)
+                case "devolver": model.putBack()
+                default: break
+                }
+            }
+        }
+    }
+}
+
+/// One folder in the tree. Every folder shows a disclosure arrow (as in Finder); its subfolders
+/// are read when it is opened.
+struct FolderTreeRow: View {
+    let node: FolderNode
+    var onClick: ((FolderNode) -> Void)?
+    var onDrop: (([URL], URL) -> Bool)?
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            if let children = node.children {
+                ForEach(children) { FolderTreeRow(node: $0, onClick: onClick, onDrop: onDrop) }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        } label: {
+            Label(node.name, systemImage: node.isVolume ? "internaldrive" : "folder")
+                .contentShape(.rect)
+                .simultaneousGesture(TapGesture().onEnded { onClick?(node) })
+                .dropDestination(for: URL.self) { urls, _ in onDrop?(urls, node.url) ?? false }
+                .tag(node)
+        }
+        .onChange(of: expanded) { _, open in
+            if open { Task { await node.loadChildren() } }
+        }
+    }
+}
+
+// MARK: View modes
+
+struct ListModeView: View {
+    @Bindable var model: SearchModel
+
+    var body: some View {
+        Table(of: Row.self, selection: $model.selection, sortOrder: $model.sortOrder) {
+            TableColumn("Nome", value: \.name, comparator: .localizedStandard) { row in
+                Label {
+                    NameText(model: model, row: row)
+                } icon: {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: row.url.path))
+                        .resizable()
+                        .frame(width: 16, height: 16)
+                }
+            }
+            .width(min: 180, ideal: 300)
+            if model.isDuplicates {
+                TableColumn("Grupo", value: \.group) { row in
+                    Text(verbatim: "\(row.group)").monospacedDigit().foregroundStyle(.secondary)
+                }
+                .width(min: 44, ideal: 52)
+            }
+            if model.isSearchResult {
+                TableColumn("Pasta", value: \.folder, comparator: .localizedStandard) { row in
+                    Text(verbatim: row.folder)
+                        .foregroundStyle(.secondary)
+                        .truncationMode(.head)
+                        .help(row.folder)
+                }
+                .width(min: 120, ideal: 320)
+            }
+            TableColumn("Tamanho", value: \.size) { row in
+                Text(row.isDirectory || row.size < 0 ? "—"
+                     : ByteCountFormatter.string(fromByteCount: row.size, countStyle: .file))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .width(min: 70, ideal: 90)
+            TableColumn("Modificado", value: \.modified) { row in
+                Text(row.modified == .distantPast ? "—"
+                     : row.modified.formatted(date: .numeric, time: .shortened))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .width(min: 110, ideal: 140)
+        } rows: {
+            ForEach(model.rows) { row in
+                TableRow(row)
+                    // Drag out to Mail, WhatsApp, the Desktop… or onto another folder here.
+                    .itemProvider { NSItemProvider(object: row.url as NSURL) }
+                    .dropDestination(for: URL.self) { urls in model.drop(urls, into: model.dropTarget(for: row)) }
+            }
+        }
+        .onChange(of: model.sortOrder) { model.resort() }
+        .contextMenu(forSelectionType: URL.self) { ids in
+            RowMenu(model: model, ids: ids)
+        } primaryAction: { ids in
+            model.open(ids)
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let target = model.targetFolder else { return false }
+            return model.drop(urls, into: target)
+        }
+    }
+}
+
+/// An item's name, or the field that edits it in place (Enter, as in Finder).
+struct NameText: View {
+    let model: SearchModel
+    let row: Row
+    var lines = 1
+
+    var body: some View {
+        if model.editingURL == row.url {
+            InlineNameField(name: row.name) { model.finishRename(row.url, to: $0) }
+        } else {
+            Text(verbatim: row.name).lineLimit(lines)
+        }
+    }
+}
+
+/// Gallery of thumbnails.
+struct IconGridView: View {
+    let model: SearchModel
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 16)], spacing: 16) {
+                ForEach(model.rows) { row in
+                    let selected = model.selection.contains(row.url)
+                    VStack(spacing: 4) {
+                        Thumbnail(url: row.url, size: 64)
+                        NameText(model: model, row: row, lines: 2)
+                            .font(.callout)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 4)
+                            .background(selected ? Color.accentColor : .clear, in: .rect(cornerRadius: 4))
+                            .foregroundStyle(selected ? .white : .primary)
+                    }
+                    .frame(width: 112, height: 112)
+                    .padding(4)
+                    .background(selected ? Color.secondary.opacity(0.15) : .clear, in: .rect(cornerRadius: 8))
+                    .contentShape(.rect)
+                    .onTapGesture(count: 2) { model.open([row.url]) }
+                    .onTapGesture { select(row.url) }
+                    .onDrag { NSItemProvider(object: row.url as NSURL) }
+                    .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: model.dropTarget(for: row)) }
+                    .contextMenu {
+                        RowMenu(model: model, ids: selected ? model.selection : [row.url])
+                    }
+                    .help(row.url.path)
+                }
+            }
+            .padding(16)
+        }
+        .contentShape(.rect)
+        .onTapGesture { model.selection = [] }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let target = model.targetFolder else { return false }
+            return model.drop(urls, into: target)
+        }
+    }
+
+    private func select(_ url: URL) {
+        // A click on the icon already selected edits its name, as in Finder (this single tap
+        // only fires once the double-click time has passed).
+        if model.selection == [url], !NSEvent.modifierFlags.contains(.command) {
+            model.beginRename([url])
+            return
+        }
+        if NSEvent.modifierFlags.contains(.command) {
+            if model.selection.contains(url) { model.selection.remove(url) } else { model.selection.insert(url) }
+        } else {
+            model.selection = [url]
+        }
+    }
+}
+
+/// Columns while showing search results: the results on the left, a live preview on the right.
+struct SearchColumnsView: View {
+    @Bindable var model: SearchModel
+
+    var body: some View {
+        HSplitView {
+            List(model.rows, selection: $model.selection) { row in
+                Label {
+                    NameText(model: model, row: row)
+                } icon: {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: row.url.path))
+                        .resizable().frame(width: 16, height: 16)
+                }
+                .help(row.url.path)
+                .onDrag { NSItemProvider(object: row.url as NSURL) }
+            }
+            .contextMenu(forSelectionType: URL.self) { ids in
+                RowMenu(model: model, ids: ids)
+            } primaryAction: { ids in
+                model.open(ids)
+            }
+            .frame(minWidth: 220, idealWidth: 300)
+
+            Group {
+                if model.selection.count == 1, let url = model.selection.first {
+                    PreviewColumn(url: url)
+                } else {
+                    Text(model.selection.isEmpty ? String(localized: "Selecione um item para ver a prévia")
+                                                 : String(localized: "\(model.selection.count.formatted()) itens selecionados"))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(minWidth: 260, idealWidth: 360)
+        }
+    }
+}
+
+/// Finder's column view: each folder picked opens its contents in a new column to the right;
+/// a file picked opens its preview there. As deep as the folders go.
+struct ColumnBrowser: View {
+    @Bindable var model: SearchModel
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    if let root = model.folder {
+                        FolderColumn(model: model, folder: root, index: 0)
+                    }
+                    ForEach(Array(model.columnPath.enumerated()), id: \.element) { index, url in
+                        if isFolder(url) {
+                            FolderColumn(model: model, folder: url, index: index + 1)
+                        } else {
+                            PreviewColumn(url: url).frame(width: 380)
+                        }
+                    }
+                    Color.clear.frame(width: 1).id("fim")
+                }
+            }
+            .onChange(of: model.columnPath) {
+                withAnimation { proxy.scrollTo("fim", anchor: .trailing) }
+            }
+        }
+    }
+}
+
+struct FolderColumn: View {
+    let model: SearchModel
+    let folder: URL
+    let index: Int
+    @State private var rows: [Row] = []
+
+    var body: some View {
+        let picked = Binding<URL?>(
+            get: { model.columnPath.indices.contains(index) ? model.columnPath[index] : nil },
+            set: { model.pickInColumn(index, $0) })
+        List(rows, selection: picked) { row in
+            HStack(spacing: 6) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: row.url.path))
+                    .resizable().frame(width: 16, height: 16)
+                NameText(model: model, row: row)
+                Spacer(minLength: 0)
+                if row.isDirectory {
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .help(row.url.path)
+            .contentShape(.rect)
+            // Also when the row was already selected: the last click decides where ⌘V goes.
+            // These detectors keep the list from handling clicks itself, so they also select
+            // and, on a double click, open a file (a folder is already open in the next column).
+            .simultaneousGesture(TapGesture().onEnded { model.pickInColumn(index, row.url) })
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                if !row.isDirectory { model.open([row.url]) }
+            })
+            .onDrag { NSItemProvider(object: row.url as NSURL) }
+            .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: model.dropTarget(for: row)) }
+        }
+        .contextMenu(forSelectionType: URL.self) { ids in
+            RowMenu(model: model, ids: ids)
+        }
+        .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: folder) }
+        .frame(width: 240)
+        .overlay(alignment: .trailing) { Divider() }
+        .task(id: "\(folder.path)|\(model.refreshToken)|\(model.includeSystem)|\(index == 0 ? model.rows.count : 0)") {
+            if index == 0 {
+                rows = model.rows
+            } else {
+                let target = folder, hidden = model.includeSystem
+                rows = await Task.detached(priority: .userInitiated) {
+                    Row.list(target, includeHidden: hidden)
+                        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                }.value
+            }
+        }
+    }
+}
+
+/// Live preview of a file, with its main details below.
+struct PreviewColumn: View {
+    let url: URL
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PreviewPane(url: url)
+            Divider()
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 4) {
+                GridRow {
+                    Text("Nome").foregroundStyle(.secondary)
+                    Text(verbatim: url.lastPathComponent).lineLimit(2)
+                }
+                ForEach(Array(InfoSheet.describe(url).prefix(5).enumerated()), id: \.offset) { _, line in
+                    GridRow {
+                        Text(line.0).foregroundStyle(.secondary)
+                        Text(verbatim: line.1 == "…" ? String(localized: "pasta") : line.1).lineLimit(1)
+                    }
+                }
+            }
+            .font(.callout)
+            .padding(12)
+        }
+    }
+}
+
+// MARK: Menus and bars
+
+/// Right-click menu for the clicked or selected items.
+struct RowMenu: View {
+    let model: SearchModel
+    let ids: Set<URL>
+
+    var body: some View {
+        let rows = model.selectedRows(ids)
+        if !rows.isEmpty {
+            if model.isDuplicates {
+                Button("Selecionar as cópias (manter a mais antiga de cada grupo)") { model.selectCopies() }
+                Divider()
+            }
+            Button("Abrir") { model.open(ids) }
+            if rows.allSatisfy({ !$0.isDirectory }), let first = rows.first {
+                OpenWithMenu(file: first.url) { model.openWith($0, ids) }
+            }
+            if model.isSearchResult, rows.count == 1, let row = rows.first {
+                Button("Ir para a pasta") { model.revealInFolder(row.url) }
+            }
+            if model.isTrash {
+                Button("Devolver") { model.putBack(ids) }
+            }
+            Divider()
+            Button("Informações") { model.showInfo(ids) }
+            if rows.count == 1 {
+                Button("Renomear") { model.startRename(ids) }
+            }
+            Button("Duplicar") { model.duplicate(ids) }
+            Button(rows.count == 1 ? String(localized: "Comprimir “\(rows[0].name)”") : String(localized: "Comprimir \(rows.count.formatted()) itens")) {
+                model.compress(ids)
+            }
+            ShareLink(items: rows.map(\.url)) { Text("Compartilhar…") }
+            if let whatsapp = WhatsApp.app, rows.allSatisfy({ WhatsApp.accepts($0.url) }) {
+                Button("Enviar pelo WhatsApp") { model.openWith(whatsapp, ids) }
+            }
+            Divider()
+            Button("Copiar para…") { model.transfer(.copy, ids) }
+            Button("Mover para…") { model.transfer(.move, ids) }
+            if !model.isTrash {
+                Divider()
+                Button("Mover para a Lixeira") { model.trash(ids) }
+            }
+        }
+    }
+}
+
+/// "Abrir com" submenu: the apps macOS says can open this kind of file, default first.
+struct OpenWithMenu: View {
+    let file: URL
+    let open: (URL) -> Void
+
+    var body: some View {
+        let standard = NSWorkspace.shared.urlForApplication(toOpen: file)
+        let apps = NSWorkspace.shared.urlsForApplications(toOpen: file)
+            .sorted { a, b in a == standard || (b != standard && name(a) < name(b)) }
+        Menu("Abrir com") {
+            ForEach(apps, id: \.self) { app in
+                Button {
+                    open(app)
+                } label: {
+                    Label {
+                        Text(verbatim: name(app) + (app == standard ? " " + String(localized: "(padrão)") : ""))
+                    } icon: {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                    }
+                }
+            }
+        }
+    }
+
+    private func name(_ app: URL) -> String {
+        FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
+    }
+}
+
+/// The WhatsApp Mac app has no share extension, so it never appears under "Compartilhar".
+/// It does open images, audio and video handed to it, then asks for the chat.
+enum WhatsApp {
+    static var app: URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "net.whatsapp.WhatsApp")
+    }
+
+    static func accepts(_ url: URL) -> Bool {
+        guard let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType else { return false }
+        return [UTType.image, .audio, .movie].contains { type.conforms(to: $0) }
+    }
+}
+
+/// Toolbar share button (disabled with nothing selected).
+struct ShareButton: View {
+    let urls: [URL]
+
+    var body: some View {
+        if urls.isEmpty {
+            Button("Compartilhar", systemImage: "square.and.arrow.up") {}
+                .disabled(true)
+                .help("Selecione um ou mais itens para compartilhar")
+        } else {
+            ShareLink(items: urls) {
+                Label("Compartilhar", systemImage: "square.and.arrow.up")
+            }
+            .help("Compartilhar por e-mail, AirDrop, Mensagens e outros apps instalados")
+        }
+    }
+}
+
+struct StatusBar: View {
+    @Bindable var model: SearchModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let busy = model.busy {
+                ProgressView().controlSize(.small)
+                Text(busy)
+                Spacer()
+            } else if model.searching {
+                ProgressView().controlSize(.small)
+                if let progress = model.progressText {
+                    Text(verbatim: progress)
+                } else {
+                    Text("Procurando \(model.lastPattern)… \(model.rows.count) encontrados")
+                }
+                Spacer()
+                Button("Parar", systemImage: "stop.fill", action: model.stop)
+                    .controlSize(.small)
+            } else {
+                Text(verbatim: summary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(summary)
+                Spacer()
+                if model.isDuplicates, !model.rows.isEmpty {
+                    Button("Remover todos os duplicados", systemImage: "trash", action: model.removeAllDuplicates)
+                        .controlSize(.small)
+                        .help("Manda para a Lixeira todas as cópias, mantendo o arquivo mais antigo de cada grupo")
+                }
+            }
+            // Lives here, not in the toolbar: with the view buttons the toolbar overflowed and
+            // hid it behind ».
+            Toggle("Incluir arquivos do sistema", isOn: $model.includeSystem)
+                .toggleStyle(.checkbox)
+                .help("Procura também em pastas ocultas, do sistema, dentro de apps e de programação")
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16)
+        .frame(height: 32)
+    }
+
+    private var summary: String {
+        let count = model.rows.count
+        let size = ByteCountFormatter.string(fromByteCount: model.totalSize, countStyle: .file)
+        var text = (count == 1 ? String(localized: "1 item") : String(localized: "\(count.formatted()) itens")) + " · \(size)"
+        if !model.selection.isEmpty { text += " · " + String(localized: "\(model.selection.count.formatted()) selecionado(s)") }
+        if model.isDuplicates {
+            let (groups, bytes) = model.duplicateSavings
+            let seconds = model.elapsed.formatted(.number.precision(.fractionLength(1)))
+            text = groups == 0
+                ? String(localized: "Nenhum arquivo duplicado · comparou \(model.examined.formatted()) arquivos em \(seconds) s")
+                : String(localized: "\(groups.formatted()) grupos iguais · \(count.formatted()) arquivos · \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) a liberar · \(seconds) s")
+            if !model.selection.isEmpty { text += " · " + String(localized: "\(model.selection.count.formatted()) selecionado(s)") }
+            if model.wasStopped { text += " · " + String(localized: "interrompida") }
+            return text
+        }
+        if model.isSearchResult {
+            let seconds = model.elapsed.formatted(.number.precision(.fractionLength(1)))
+            text += " · \(model.lastPattern) · " + String(localized: "examinou \(model.examined.formatted()) em \(seconds) s")
+            if model.wasStopped { text += " · " + String(localized: "interrompida") }
+        }
+        return text
+    }
+}
+
+/// Shown when folders could not be read: almost always the missing Full Disk Access permission.
+struct FullDiskAccessBanner: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "lock.fill")
+            Text(count == 1
+                 ? String(localized: "1 pasta não pôde ser lida. Para procurar em tudo, dê Acesso Total ao Disco ao Acha.i.")
+                 : String(localized: "\(count.formatted()) pastas não puderam ser lidas. Para procurar em tudo, dê Acesso Total ao Disco ao Acha.i."))
+            Spacer()
+            Button("Abrir Ajustes") {
+                let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+                if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.yellow.opacity(0.15))
+    }
+}

@@ -1,0 +1,807 @@
+import AchaiCore
+import AppKit
+import Foundation
+import Observation
+
+/// One line of the result list.
+struct Row: Identifiable, Hashable, Sendable {
+    let url: URL
+    let name: String
+    let folder: String
+    let isDirectory: Bool
+    let size: Int64
+    let modified: Date
+    /// Duplicates view: which group of identical files this belongs to (1, 2, …).
+    var group = 0
+
+    var id: URL { url }
+
+    init(_ m: Match) {
+        url = m.url
+        name = m.name
+        folder = m.url.deletingLastPathComponent().path
+        isDirectory = m.isDirectory
+        size = m.size ?? -1
+        modified = m.modified ?? .distantPast
+    }
+
+    static let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]
+
+    /// Reads the item's details from disk.
+    init(url: URL) {
+        let v = try? url.resourceValues(forKeys: Set(Row.keys))
+        self.init(Match(
+            url: url,
+            isDirectory: (v?.isDirectory ?? false) && !(v?.isPackage ?? false),
+            size: v?.fileSize.map(Int64.init),
+            modified: v?.contentModificationDate))
+    }
+
+    /// A folder's visible contents (hidden ones too when asked).
+    static func list(_ folder: URL, includeHidden: Bool) -> [Row] {
+        let options: FileManager.DirectoryEnumerationOptions = includeHidden ? [] : [.skipsHiddenFiles]
+        let items = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: keys, options: options)) ?? []
+        return items.map(Row.init(url:))
+    }
+}
+
+enum ViewMode: String, CaseIterable, Identifiable {
+    case icons, list, columns
+    var id: Self { self }
+    var title: String {
+        switch self { case .icons: String(localized: "Ícones"); case .list: String(localized: "Lista"); case .columns: String(localized: "Colunas") }
+    }
+    var symbol: String {
+        switch self { case .icons: "square.grid.2x2"; case .list: "list.bullet"; case .columns: "rectangle.split.3x1" }
+    }
+}
+
+/// Windows shown inside Acha.i (never Finder's panels).
+enum Sheet: Identifiable {
+    case pickFolder(FileOps.Mode, [URL])
+    case info(URL)
+    case createFolder(URL)
+
+    var id: String {
+        switch self {
+        case .pickFolder(let mode, let urls): "pick-\(mode)-\(urls.count)"
+        case .info(let url): "info-\(url.path)"
+        case .createFolder(let url): "create-\(url.path)"
+        }
+    }
+}
+
+/// The macOS Trash: one folder per disk. Acha.i shows them together as "Lixeira".
+enum Trash {
+    static let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+
+    static func folders() -> [URL] {
+        let uid = getuid()
+        let volumes = FileManager.default.mountedVolumeURLs(
+            includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
+        return [home] + volumes
+            .filter { $0.path != "/" }
+            .map { $0.appendingPathComponent(".Trashes/\(uid)") }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static func contains(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        return folders().contains { path.hasPrefix($0.standardizedFileURL.path + "/") }
+    }
+}
+
+func isFolder(_ url: URL) -> Bool {
+    let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+    return v?.isDirectory == true && v?.isPackage != true
+}
+
+/// What the right-hand panel shows: the selected folder's contents when nothing is typed, or
+/// the results of a search under it (subfolders included, like DOS `DIR /S`).
+@MainActor
+@Observable
+final class SearchModel {
+    var folder: URL?
+    var query = ""
+    var includeSystem = false
+    var sortOrder = [KeyPathComparator(\Row.name, comparator: .localizedStandard)]
+    var selection = Set<URL>()
+    var viewMode = ViewMode.list
+    var sheet: Sheet?
+    /// The item whose name is being edited in place (Enter, as in Finder).
+    var editingURL: URL?
+    /// Column view: the item picked in each column, left to right.
+    var columnPath: [URL] = []
+    /// Bumped when the disk changes under the folder on screen; columns reload on it.
+    private(set) var refreshToken = 0
+
+    private(set) var rows: [Row] = []
+    private(set) var searching = false
+    private(set) var isSearchResult = false
+    /// The list shows groups of identical files.
+    private(set) var isDuplicates = false
+    /// Shown while a long job runs ("Comparando 1.234 arquivos…").
+    private(set) var progressText: String?
+    private(set) var examined = 0
+    private(set) var unreadable = 0
+    private(set) var elapsed: TimeInterval = 0
+    private(set) var wasStopped = false
+    /// The pattern that produced `rows`, shown in the status line.
+    private(set) var lastPattern = ""
+    /// A copy, move or trash is running (the status line says which).
+    private(set) var busy: String?
+
+    private var task: Task<Void, Never>?
+    private var generation = 0
+    private var history: [URL] = []
+    private var forwardStack: [URL] = []
+    /// Selected once the folder listing arrives ("Ir para a pasta", after paste…).
+    private var pendingSelection: URL?
+    private var watcher: FolderWatcher?
+    /// ⌘X only marks; the files move on ⌘V. Valid while the pasteboard still holds that cut.
+    private var cut: (urls: Set<URL>, changeCount: Int)?
+
+    var isTrash: Bool { folder == Trash.home }
+    var canGoBack: Bool { !history.isEmpty }
+    var canGoForward: Bool { !forwardStack.isEmpty }
+    var canGoUp: Bool { folder.map { $0.path != "/" && !isTrash } ?? false }
+
+    /// The item the footer path and the preview describe: the single selected item, otherwise
+    /// the folder being shown.
+    var focusURL: URL? {
+        selection.count == 1 ? selection.first : folder
+    }
+
+    /// Where "Nova pasta" and "Colar" put things: in columns, the deepest open folder.
+    var targetFolder: URL? {
+        if isTrash { return nil }
+        if viewMode == .columns, !isSearchResult, let last = columnPath.last {
+            return isFolder(last) ? last : last.deletingLastPathComponent()
+        }
+        return folder
+    }
+
+    var totalSize: Int64 { rows.reduce(0) { $0 + max($1.size, 0) } }
+
+    /// Duplicates view: space freed by keeping one file per group.
+    var duplicateSavings: (groups: Int, bytes: Int64) {
+        let groups = Dictionary(grouping: rows, by: \.group)
+        let bytes = groups.values.reduce(Int64(0)) { $0 + max($1.first?.size ?? 0, 0) * Int64($1.count - 1) }
+        return (groups.count, bytes)
+    }
+
+    /// Called when the folder, the option or the typed text is submitted.
+    func run() {
+        isDuplicates = false
+        let text = query.trimmingCharacters(in: .whitespaces)
+        if let pattern = AchaiCore.Pattern(text), !isTrash {
+            search(pattern, text: text)
+        } else {
+            listFolder()
+        }
+    }
+
+    // MARK: Navigation
+
+    /// Shows `url`'s contents, clearing the search. Remembered for "Voltar".
+    func navigate(to url: URL, remember: Bool = true) {
+        if remember, let current = folder, current != url {
+            history.append(current)
+            forwardStack.removeAll()
+        }
+        folder = url
+        query = ""
+        selection = []
+        columnPath = []
+        // Leaving the folder drops a rename that was started and not used.
+        editingURL = nil
+        watch(url)
+        run()
+    }
+
+    func goBack() {
+        guard let previous = history.popLast() else { return }
+        if let current = folder { forwardStack.append(current) }
+        navigate(to: previous, remember: false)
+    }
+
+    /// Only possible after going back, like a browser.
+    func goForward() {
+        guard let next = forwardStack.popLast() else { return }
+        if let current = folder { history.append(current) }
+        navigate(to: next, remember: false)
+    }
+
+    func goUp() {
+        guard let current = folder, canGoUp else { return }
+        navigate(to: current.deletingLastPathComponent())
+    }
+
+    /// A click on the folder already on screen (in the tree): it becomes the focus again, the
+    /// columns opened inside it close, and paste or new folder go there.
+    func refocusRoot() {
+        columnPath = []
+        selection = []
+    }
+
+    /// Column view: picking `url` in column `index` drops the columns to its right. Called on
+    /// every click, also on an item already selected: the last click is the focus.
+    func pickInColumn(_ index: Int, _ url: URL?) {
+        columnPath = Array(columnPath.prefix(index))
+        if let url { columnPath.append(url) }
+        selection = url.map { [$0] } ?? []
+    }
+
+    // MARK: Actions on the selection
+
+    /// Rows for the given ids (or the selection), also for items that are not in the main
+    /// list (the columns show folders of their own).
+    func selectedRows(_ ids: Set<URL>? = nil) -> [Row] {
+        let ids = ids ?? selection
+        let known = Dictionary(rows.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+        return ids.sorted { $0.path < $1.path }.map { known[$0] ?? Row(url: $0) }
+    }
+
+    /// Double click / Cmd-O: one folder opens inside Acha.i; files open in their default apps.
+    func open(_ ids: Set<URL>? = nil) {
+        let chosen = selectedRows(ids)
+        if chosen.count == 1, let only = chosen.first, only.isDirectory {
+            navigate(to: only.url)
+            return
+        }
+        for row in chosen where !row.isDirectory {
+            NSWorkspace.shared.open(row.url)
+        }
+    }
+
+    /// Shows the item inside the folder that holds it, selected.
+    func revealInFolder(_ url: URL) {
+        pendingSelection = url
+        navigate(to: url.deletingLastPathComponent())
+    }
+
+    func trash(_ ids: Set<URL>? = nil) {
+        let urls = selectedRows(ids).map(\.url)
+        guard !urls.isEmpty, !isTrash else { return }
+        busy = String(localized: "Movendo para a Lixeira…")
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let outcome = FileOps.trash(urls)
+            for (original, trashed) in outcome.done { TrashLog.standard.record(original: original, trashed: trashed) }
+            await self?.finishOperation(outcome, removing: true)
+        }
+    }
+
+    /// Lixeira › Devolver: back to where Acha.i took it from, shown there. Items thrown away by
+    /// other apps have no recorded origin: their destination is asked.
+    func putBack(_ ids: Set<URL>? = nil) {
+        var unknown: [URL] = []
+        var restored: URL?
+        var failed: [(URL, String)] = []
+        for url in selectedRows(ids).map(\.url) {
+            guard let original = TrashLog.standard.original(of: url) else { unknown.append(url); continue }
+            do {
+                restored = try FileOps.putBack(url, to: original)
+                TrashLog.standard.forget(url)
+            } catch {
+                failed.append((url, error.localizedDescription))
+            }
+        }
+        if !failed.isEmpty { Dialogs.reportFailures(failed) }
+        if !unknown.isEmpty {
+            sheet = .pickFolder(.move, unknown)
+        } else if let restored {
+            revealInFolder(restored)
+        }
+    }
+
+    /// Copies or moves the selection: first asks for the destination in Acha.i's own picker.
+    func transfer(_ mode: FileOps.Mode, _ ids: Set<URL>? = nil) {
+        let urls = selectedRows(ids).map(\.url)
+        guard !urls.isEmpty else { return }
+        sheet = .pickFolder(mode, urls)
+    }
+
+    func performTransfer(_ mode: FileOps.Mode, _ urls: [URL], to destination: URL) {
+        sheet = nil
+        busy = mode == .copy ? String(localized: "Copiando…") : String(localized: "Movendo…")
+        // A copy into the folder it already sits in is a duplicate: keep both without asking.
+        let sameFolder = urls.allSatisfy {
+            $0.deletingLastPathComponent().standardizedFileURL == destination.standardizedFileURL
+        }
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let resolver = ConflictResolver()
+            let outcome = FileOps.transfer(urls, to: destination, mode: mode) {
+                sameFolder ? .keepBoth : resolver.ask($0)
+            }
+            for (source, _) in outcome.done where Trash.contains(source) { TrashLog.standard.forget(source) }
+            await self?.finishOperation(outcome, removing: mode == .move, select: outcome.done.last?.1)
+        }
+    }
+
+    func duplicate(_ ids: Set<URL>? = nil) {
+        var failed: [(URL, String)] = []
+        var last: URL?
+        for row in selectedRows(ids) {
+            do { last = try FileOps.duplicate(row.url) } catch { failed.append((row.url, error.localizedDescription)) }
+        }
+        if !failed.isEmpty { Dialogs.reportFailures(failed) }
+        if let last, !isSearchResult { pendingSelection = last; refresh() }
+    }
+
+    /// Lixeira › Limpar: deletes for good, after confirmation, every item in the Trash of every
+    /// disk.
+    func emptyTrash() {
+        let folders = Trash.folders()
+        let count = folders.reduce(0) { total, folder in
+            total + ((try? FileManager.default.contentsOfDirectory(atPath: folder.path))?
+                .filter { $0 != ".DS_Store" }.count ?? 0)
+        }
+        guard count > 0 else {
+            Dialogs.inform(String(localized: "A Lixeira já está vazia."))
+            return
+        }
+        guard Dialogs.confirmEmptyTrash(count: count) else { return }
+        busy = String(localized: "Limpando a Lixeira…")
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let outcome = FileOps.emptyTrash(folders)
+            for (item, _) in outcome.done { TrashLog.standard.forget(item) }
+            await self?.finishOperation(outcome, removing: true)
+        }
+    }
+
+    // MARK: Duplicates
+
+    /// Groups identical files: among the search results on screen, or else in the open folder
+    /// and its subfolders (with the same folders skipped as in a search).
+    func findDuplicates() {
+        let fromResults = isSearchResult && !isDuplicates ? rows.filter { !$0.isDirectory }.map(\.url) : nil
+        guard let root = folder, !isTrash else { return }
+        cancelRunning()
+        generation += 1
+        let gen = generation
+        rows = []
+        selection = []
+        columnPath = []
+        examined = 0
+        unreadable = 0
+        wasStopped = false
+        searching = true
+        isSearchResult = true
+        isDuplicates = true
+        lastPattern = String(localized: "duplicados")
+        progressText = String(localized: "Listando arquivos…")
+        let options = ScanOptions(includeSystem: includeSystem)
+        let start = Date()
+
+        task = Task.detached(priority: .userInitiated) { [weak self] in
+            var stats = ScanStats()
+            var files = fromResults ?? []
+            if fromResults == nil {
+                stats = Scanner.scan(root: root, pattern: AchaiCore.Pattern("*")!, options: options) {
+                    if !$0.isDirectory { files.append($0.url) }
+                }
+            }
+            let total = files.count
+            await MainActor.run { self?.progressText = String(localized: "Comparando \(total.formatted()) arquivos…") }
+            let groups = Duplicates.find(in: files) { done in
+                Task { @MainActor in self?.progressText = String(localized: "Comparando \(total.formatted()) arquivos… \(done.formatted()) vistos") }
+            }
+            var found: [Row] = []
+            for (index, group) in groups.enumerated() {
+                for url in group {
+                    var row = Row(url: url)
+                    row.group = index + 1
+                    found.append(row)
+                }
+            }
+            stats.examined = max(stats.examined, total)
+            stats.cancelled = Task.isCancelled
+            let elapsed = Date().timeIntervalSince(start)
+            await self?.finishDuplicates(found, stats: stats, elapsed: elapsed, gen: gen)
+        }
+    }
+
+    private func finishDuplicates(_ found: [Row], stats: ScanStats, elapsed: TimeInterval, gen: Int) {
+        guard gen == generation else { return }
+        rows = found
+        examined = stats.examined
+        unreadable = stats.unreadable
+        wasStopped = stats.cancelled
+        self.elapsed = elapsed
+        progressText = nil
+        searching = false
+        task = nil
+    }
+
+    /// "Remover todos os duplicados": every copy goes to the Trash, the oldest of each group
+    /// stays. Each copy is compared byte by byte with the one that stays right before it goes;
+    /// anything that changed since the search is left alone.
+    func removeAllDuplicates() {
+        guard isDuplicates, !searching else { return }
+        let groups = Dictionary(grouping: rows, by: \.group).values.map { $0.map(\.url) }
+        let copies = groups.reduce(0) { $0 + $1.count - 1 }
+        guard copies > 0, Dialogs.confirmRemoveDuplicates(
+            copies: copies, groups: groups.count, bytes: duplicateSavings.bytes) else { return }
+        busy = String(localized: "Conferindo byte a byte e movendo as cópias para a Lixeira…")
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let result = Duplicates.removeCopies(in: groups) { copy, _ in
+                do {
+                    var inTrash: NSURL?
+                    try FileManager.default.trashItem(at: copy, resultingItemURL: &inTrash)
+                    TrashLog.standard.record(original: copy, trashed: (inTrash as URL?) ?? copy)
+                    return true
+                } catch {
+                    return false
+                }
+            }
+            await self?.finishRemoval(removed: result.removed, freed: result.freed, skipped: result.skipped)
+        }
+    }
+
+    private func finishRemoval(removed: [URL], freed: Int64, skipped: [(URL, Duplicates.Skip)]) {
+        busy = nil
+        let gone = Set(removed)
+        rows.removeAll { gone.contains($0.url) }
+        selection.subtract(gone)
+        // A group with a single file left is no longer a duplicate.
+        let counts = Dictionary(grouping: rows, by: \.group).mapValues(\.count)
+        rows.removeAll { counts[$0.group, default: 0] < 2 }
+        Dialogs.reportDuplicateRemoval(removed: removed.count, freed: freed, skipped: skipped)
+    }
+
+    /// Selects every copy except the one to keep (the oldest) in each group, ready for ⌘⌫.
+    func selectCopies() {
+        var chosen = Set<URL>()
+        for group in Dictionary(grouping: rows, by: \.group).values {
+            let keep = Duplicates.original(of: group.map(\.url))
+            chosen.formUnion(group.map(\.url).filter { $0 != keep })
+        }
+        selection = chosen
+    }
+
+    // MARK: Drag and drop
+
+    /// Items dropped on `folder`: moved within the same disk, copied to another disk, always
+    /// copied with ⌥ held, as in Finder. Dropping a folder on itself or where it already is
+    /// does nothing. Returns whether anything was accepted.
+    @discardableResult
+    func drop(_ urls: [URL], into folder: URL) -> Bool {
+        let target = folder.standardizedFileURL
+        let items = urls.filter {
+            $0.standardizedFileURL != target && $0.deletingLastPathComponent().standardizedFileURL != target
+        }
+        guard !items.isEmpty else { return false }
+        if target == Trash.home.standardizedFileURL {
+            trash(Set(items))
+            return true
+        }
+        let copy = NSEvent.modifierFlags.contains(.option) || items.contains { !sameDisk($0, target) }
+        performTransfer(copy ? .copy : .move, items, to: target)
+        return true
+    }
+
+    private func sameDisk(_ a: URL, _ b: URL) -> Bool {
+        let key: Set<URLResourceKey> = [.volumeIdentifierKey]
+        guard let va = (try? a.resourceValues(forKeys: key))?.volumeIdentifier as? NSObject,
+              let vb = (try? b.resourceValues(forKeys: key))?.volumeIdentifier as? NSObject else { return false }
+        return va.isEqual(vb)
+    }
+
+    /// Where something dropped on `row` goes: into it if it is a folder, else beside it.
+    func dropTarget(for row: Row) -> URL {
+        row.isDirectory ? row.url : row.url.deletingLastPathComponent()
+    }
+
+    // MARK: Rename in place
+
+    /// Enter (or Renomear): the name turns into a text field, as in Finder.
+    func beginRename(_ ids: Set<URL>? = nil) {
+        let chosen = selectedRows(ids)
+        guard chosen.count == 1, let row = chosen.first, !isTrash else { return }
+        editingURL = row.url
+    }
+
+    func finishRename(_ url: URL, to name: String?) {
+        editingURL = nil
+        guard let name, name != url.lastPathComponent else { return }
+        if let error = rename(url, to: name) {
+            Dialogs.reportFailures([(url, error)])
+        }
+    }
+
+    // MARK: ⌘C ⌘X ⌘V
+
+    /// ⌘C / ⌘X: puts the files on the pasteboard (other apps, like Mail, can paste them too).
+    /// Cut only remembers the choice: nothing moves until ⌘V. If Acha.i closes or the power
+    /// goes before that, the files are still where they were.
+    func copyToPasteboard(cut isCut: Bool = false) {
+        let urls = selectedRows().map(\.url)
+        guard !urls.isEmpty else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.writeObjects(urls as [NSURL])
+        cut = isCut ? (Set(urls), board.changeCount) : nil
+    }
+
+    /// ⌘V: copies here, or moves here when the pasteboard holds what was cut.
+    func paste() {
+        guard let destination = targetFolder else { return }
+        let board = NSPasteboard.general
+        let urls = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        guard !urls.isEmpty else { return }
+        var mode = FileOps.Mode.copy
+        if let cut, cut.changeCount == board.changeCount, Set(urls) == cut.urls {
+            mode = .move
+            self.cut = nil
+            board.clearContents()
+        }
+        performTransfer(mode, urls, to: destination)
+    }
+
+    func selectAll() {
+        selection = Set(rows.map(\.url))
+    }
+
+    // MARK: Rename, new folder, compress, open with, info, preview
+
+    func startRename(_ ids: Set<URL>? = nil) {
+        beginRename(ids)
+    }
+
+    /// Returns an error message to show, or nil when done.
+    func rename(_ url: URL, to name: String) -> String? {
+        do {
+            let renamed = try FileOps.rename(url, to: name)
+            sheet = nil
+            if isSearchResult {
+                if let i = rows.firstIndex(where: { $0.url == url }) { rows[i] = Row(url: renamed) }
+                selection = [renamed]
+            } else {
+                pendingSelection = renamed
+                refresh()
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// "Nova pasta": asks for the name first; nothing is created if the user cancels.
+    func newFolder() {
+        guard let target = targetFolder else { return }
+        sheet = .createFolder(target)
+    }
+
+    /// Returns an error message to show, or nil when created.
+    func createFolder(in parent: URL, named name: String) -> String? {
+        do {
+            let created = try FileOps.newFolder(in: parent, named: name)
+            sheet = nil
+            if isSearchResult { query = "" }
+            pendingSelection = created
+            refresh()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func compress(_ ids: Set<URL>? = nil) {
+        let urls = selectedRows(ids).map(\.url)
+        guard !urls.isEmpty else { return }
+        busy = String(localized: "Comprimindo…")
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let result = Result { try FileOps.compress(urls) }
+            await self?.finishCompress(result, source: urls[0])
+        }
+    }
+
+    private func finishCompress(_ result: Result<URL, Error>, source: URL) {
+        busy = nil
+        switch result {
+        case .success(let archive):
+            if !isSearchResult { pendingSelection = archive; refresh() }
+        case .failure(let error):
+            Dialogs.reportFailures([(source, error.localizedDescription)])
+        }
+    }
+
+    func openWith(_ app: URL, _ ids: Set<URL>? = nil) {
+        let urls = selectedRows(ids).map(\.url)
+        guard !urls.isEmpty else { return }
+        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func showInfo(_ ids: Set<URL>? = nil) {
+        if let row = selectedRows(ids).first {
+            sheet = .info(row.url)
+        } else if let folder {
+            sheet = .info(folder)
+        }
+    }
+
+    func quickLook() {
+        let urls = selectedRows().map(\.url)
+        guard !urls.isEmpty else { return }
+        QuickLook.shared.toggle(urls)
+    }
+
+    private func finishOperation(_ outcome: FileOps.Outcome, removing: Bool, select: URL? = nil) {
+        busy = nil
+        if isSearchResult {
+            // Results stay; items that left their place are dropped from the list.
+            if removing {
+                let gone = Set(outcome.done.map(\.0))
+                rows.removeAll { gone.contains($0.url) }
+                selection.subtract(gone)
+            }
+        } else {
+            pendingSelection = select
+            refresh()
+        }
+        if !outcome.failed.isEmpty {
+            Dialogs.reportFailures(outcome.failed)
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+    }
+
+    func resort() {
+        rows.sort(using: sortOrder)
+    }
+
+    // MARK: Listing and live updates
+
+    /// Follows changes on disk under the folder on screen (files added, removed, renamed,
+    /// put back from the Trash by Finder), so the list never goes stale.
+    private func watch(_ url: URL) {
+        let paths = url == Trash.home ? Trash.folders().map(\.path) : [url.path]
+        watcher = FolderWatcher(paths: paths) { [weak self] in self?.diskChanged() }
+    }
+
+    private func diskChanged() {
+        if isSearchResult {
+            // A search is a snapshot; only drop what no longer exists.
+            rows.removeAll { !FileManager.default.fileExists(atPath: $0.url.path) }
+        } else if !searching {
+            refresh()
+        }
+    }
+
+    /// Re-reads the folder without blanking the list, keeping the selection.
+    private func refresh() {
+        refreshToken += 1
+        listFolder(keepRows: true)
+    }
+
+    private func listFolder(keepRows: Bool = false) {
+        cancelRunning()
+        isSearchResult = false
+        if !keepRows { rows = [] }
+        guard let folder else { return }
+        let gen = generation
+        let includeSystem = self.includeSystem
+        let sortOrder = self.sortOrder
+        let sources = folder == Trash.home ? Trash.folders() : [folder]
+        // Off the main thread: a protected folder can block on a macOS permission prompt.
+        task = Task.detached(priority: .userInitiated) { [weak self] in
+            var listed = sources.flatMap { Row.list($0, includeHidden: includeSystem) }
+            listed.sort(using: sortOrder)
+            await self?.show(listed, gen: gen)
+        }
+    }
+
+    private func show(_ listed: [Row], gen: Int) {
+        guard gen == generation else { return }
+        rows = listed
+        // Columns select items deeper than this list: keep whatever still exists.
+        selection = selection.filter { FileManager.default.fileExists(atPath: $0.path) }
+        columnPath = columnPath.prefix { FileManager.default.fileExists(atPath: $0.path) }.map { $0 }
+        if let pending = pendingSelection, listed.contains(where: { $0.url == pending }) {
+            selection = [pending]
+            if viewMode == .columns { columnPath = [pending] }
+            pendingSelection = nil
+        }
+        task = nil
+    }
+
+    private func search(_ pattern: AchaiCore.Pattern, text: String) {
+        cancelRunning()
+        guard let root = folder else { return }
+        generation += 1
+        let gen = generation
+        rows = []
+        examined = 0
+        unreadable = 0
+        elapsed = 0
+        wasStopped = false
+        searching = true
+        isSearchResult = true
+        lastPattern = text
+        let options = ScanOptions(includeSystem: includeSystem)
+        let start = Date()
+
+        // The walk runs off the main thread; matches arrive in batches a few times a second so
+        // the list fills in while the disk is being read.
+        task = Task.detached(priority: .userInitiated) { [weak self] in
+            var batch: [Row] = []
+            var lastFlush = Date()
+            let stats = Scanner.scan(root: root, pattern: pattern, options: options) { match in
+                batch.append(Row(match))
+                if Date().timeIntervalSince(lastFlush) > 0.15 {
+                    let rows = batch
+                    batch = []
+                    lastFlush = Date()
+                    Task { @MainActor in self?.append(rows, gen: gen) }
+                }
+            }
+            let rest = batch
+            await self?.finish(rest, stats: stats, elapsed: Date().timeIntervalSince(start), gen: gen)
+        }
+    }
+
+    private func append(_ more: [Row], gen: Int) {
+        guard gen == generation else { return }
+        rows.append(contentsOf: more)
+    }
+
+    private func finish(_ more: [Row], stats: ScanStats, elapsed: TimeInterval, gen: Int) {
+        guard gen == generation else { return }
+        rows.append(contentsOf: more)
+        // Sorting once at the end keeps the list stable while it is still filling.
+        rows.sort(using: sortOrder)
+        examined = stats.examined
+        unreadable = stats.unreadable
+        wasStopped = stats.cancelled
+        self.elapsed = elapsed
+        searching = false
+        task = nil
+    }
+
+    private func cancelRunning() {
+        task?.cancel()
+        task = nil
+        generation += 1
+        searching = false
+        progressText = nil
+    }
+}
+
+/// Calls back on the main thread (at most a few times a second) when anything changes under
+/// the given folders, subfolders included. Uses FSEvents, the same feed Finder uses.
+/// Callbacks arrive on the main queue only, so sharing it with the main actor is safe.
+final class FolderWatcher: @unchecked Sendable {
+    private var stream: FSEventStreamRef?
+    private let onChange: @MainActor () -> Void
+
+    init(paths: [String], onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+        var context = FSEventStreamContext(
+            version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+            guard let info else { return }
+            let watcher = Unmanaged<FolderWatcher>.fromOpaque(info).takeUnretainedValue()
+            MainActor.assumeIsolated { watcher.onChange() }
+        }
+        stream = FSEventStreamCreate(
+            nil, callback, &context, paths as CFArray,
+            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3,
+            FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+        if let stream {
+            FSEventStreamSetDispatchQueue(stream, .main)
+            FSEventStreamStart(stream)
+        }
+    }
+
+    deinit {
+        if let stream {
+            FSEventStreamStop(stream)
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+        }
+    }
+}
+

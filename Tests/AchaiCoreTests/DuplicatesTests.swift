@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import AchaiCore
+
+@Suite struct DuplicatesTests {
+    let fm = FileManager.default
+
+    func tree(_ files: [String: Data]) throws -> URL {
+        let root = fm.temporaryDirectory.appendingPathComponent("achai-dup-\(UUID().uuidString)")
+        for (path, data) in files {
+            let url = root.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: url)
+        }
+        return root
+    }
+
+    func names(_ groups: [[URL]], _ root: URL) -> [[String]] {
+        // The walker may report /private/var/… for a /var/… root; cut at the unique folder name.
+        groups.map { $0.map { $0.path.components(separatedBy: root.lastPathComponent + "/").last! } }
+    }
+
+    func all(_ root: URL) -> [URL] {
+        (fm.enumerator(at: root, includingPropertiesForKeys: nil)?.allObjects as? [URL]) ?? []
+    }
+
+    @Test func groupsIdenticalContentsOnly() throws {
+        let report = Data("relatório anual".utf8)
+        let root = try tree([
+            "Documentos/Relatório.pdf": report,
+            "PenDrive/Relatório.pdf": report,
+            "Backup/relatorio copia.pdf": report,
+            "Outra/Relatório 2025.pdf": Data("relatório antigo".utf8),   // different content
+            "vazio1.txt": Data(), "vazio2.txt": Data(),              // empty files ignored
+        ])
+        defer { try? fm.removeItem(at: root) }
+        let groups = names(Duplicates.find(in: all(root)), root)
+        #expect(groups == [["Backup/relatorio copia.pdf", "Documentos/Relatório.pdf", "PenDrive/Relatório.pdf"]])
+    }
+
+    @Test func sameSizeAndSameStartButDifferentEnd() throws {
+        // Equal size and equal first 64 KB: only the full read tells them apart.
+        var a = Data(repeating: 7, count: 200_000), b = a
+        b[199_999] = 8
+        let root = try tree(["a.bin": a, "b.bin": b, "c.bin": a])
+        defer { try? fm.removeItem(at: root) }
+        #expect(names(Duplicates.find(in: all(root)), root) == [["a.bin", "c.bin"]])
+    }
+
+    @Test func biggestGroupsFirstAndOriginalIsOldest() throws {
+        let root = try tree([
+            "p1.txt": Data("pequeno".utf8), "p2.txt": Data("pequeno".utf8),
+            "g1.bin": Data(repeating: 1, count: 5000), "g2.bin": Data(repeating: 1, count: 5000),
+        ])
+        defer { try? fm.removeItem(at: root) }
+        let groups = Duplicates.find(in: all(root))
+        #expect(names(groups, root) == [["g1.bin", "g2.bin"], ["p1.txt", "p2.txt"]])
+        // g2 made older: it is the one to keep.
+        try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: 946_684_800)],  // 2000
+                             ofItemAtPath: root.appendingPathComponent("g2.bin").path)
+        #expect(Duplicates.original(of: groups[0])?.lastPathComponent == "g2.bin")
+    }
+}
+
+@Suite struct RemoveCopiesTests {
+    let fm = FileManager.default
+
+    func folder() throws -> URL {
+        let root = fm.temporaryDirectory.appendingPathComponent("achai-rm-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+
+    /// Stand-in for the Trash: moves the copy into a "lixo" folder.
+    func mover(_ root: URL) -> (URL, URL) -> Bool {
+        let trash = root.appendingPathComponent("lixo")
+        try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        return { copy, _ in (try? FileManager.default.moveItem(at: copy, to: trash.appendingPathComponent(UUID().uuidString))) != nil }
+    }
+
+    @Test func keepsTheOldestAndRemovesVerifiedCopies() throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        let data = Data(repeating: 3, count: 300_000)
+        let a = root.appendingPathComponent("a.pdf"), b = root.appendingPathComponent("b.pdf"), c = root.appendingPathComponent("c.pdf")
+        for u in [a, b, c] { try data.write(to: u) }
+        try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: 946_684_800)], ofItemAtPath: b.path)
+        let out = Duplicates.removeCopies(in: [[a, b, c]], remove: mover(root))
+        #expect(Set(out.removed.map(\.lastPathComponent)) == ["a.pdf", "c.pdf"])
+        #expect(fm.fileExists(atPath: b.path))
+        #expect(out.freed == 600_000)
+        #expect(out.skipped.isEmpty)
+    }
+
+    @Test func aCopyChangedAfterTheSearchStays() throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt"), b = root.appendingPathComponent("b.txt")
+        try Data("igual".utf8).write(to: a); try Data("igual".utf8).write(to: b)
+        let groups = Duplicates.find(in: [a, b])
+        #expect(groups.count == 1)
+        // Same size, one byte different: edited between the search and the removal.
+        try Data("iguaL".utf8).write(to: b)
+        let out = Duplicates.removeCopies(in: groups, remove: mover(root))
+        #expect(out.removed.isEmpty)
+        #expect(out.skipped.first?.1 == .changed)
+        #expect(fm.fileExists(atPath: a.path) && fm.fileExists(atPath: b.path))
+    }
+
+    @Test func aHardLinkIsNotACopy() throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        let a = root.appendingPathComponent("a.txt"), link = root.appendingPathComponent("link.txt")
+        try Data("dados".utf8).write(to: a)
+        try fm.linkItem(at: a, to: link)
+        let out = Duplicates.removeCopies(in: [[a, link]], remove: mover(root))
+        #expect(out.removed.isEmpty)
+        #expect(out.skipped.first?.1 == .sameFile)
+    }
+
+    @Test func identicalIsByteExact() throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        let big = Data(repeating: 9, count: 3_000_000)
+        var other = big
+        other[2_999_999] = 1
+        let a = root.appendingPathComponent("a"), b = root.appendingPathComponent("b"), c = root.appendingPathComponent("c")
+        try big.write(to: a); try big.write(to: c); try other.write(to: b)
+        #expect(Duplicates.identical(a, c) == true)
+        #expect(Duplicates.identical(a, b) == false)
+        #expect(Duplicates.identical(a, root.appendingPathComponent("nada")) == nil)
+    }
+}

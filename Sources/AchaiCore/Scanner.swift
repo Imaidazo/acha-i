@@ -1,0 +1,118 @@
+import Foundation
+
+/// One item whose name matched.
+public struct Match: Sendable, Hashable {
+    public let url: URL
+    public let isDirectory: Bool
+    public let size: Int64?
+    public let modified: Date?
+
+    public var name: String { url.lastPathComponent }
+
+    public init(url: URL, isDirectory: Bool, size: Int64?, modified: Date?) {
+        self.url = url
+        self.isDirectory = isDirectory
+        self.size = size
+        self.modified = modified
+    }
+}
+
+public struct ScanOptions: Sendable {
+    /// Also look inside hidden items, system folders, package contents and developer folders
+    /// (the equivalent of DOS `DIR /A:H`).
+    public var includeSystem: Bool
+
+    public init(includeSystem: Bool = false) {
+        self.includeSystem = includeSystem
+    }
+}
+
+public struct ScanStats: Sendable {
+    /// Files and folders whose name was compared.
+    public var examined = 0
+    /// Folders that could not be read (usually missing Full Disk Access).
+    public var unreadable = 0
+    public var cancelled = false
+
+    public init() {}
+}
+
+/// Walks the disk live — no index — and reports every item whose name matches the pattern.
+public enum Scanner {
+    /// Folders skipped unless `includeSystem` is on: tool output and dependencies that nobody
+    /// searches for by hand and that flood results with internal names.
+    static let developerFolders: Set<String> = [
+        "node_modules", ".git", "build", "DerivedData", "Pods", ".venv", "venv",
+        "__pycache__", ".gradle", ".build", ".expo", ".next",
+    ]
+
+    /// Never entered, whatever the options: other disks are searched by selecting them, and
+    /// /System/Volumes repeats the data volume that macOS already shows under `/`.
+    static let otherVolumes: Set<String> = ["/Volumes", "/System/Volumes", "/dev", "/net", "/home"]
+
+    /// System locations skipped unless `includeSystem` is on.
+    static func isSystemPath(_ path: String) -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ["/System", "/Library", "/private", "/usr", "/bin", "/sbin", "/opt", "/cores",
+                home + "/Library"].contains(path)
+    }
+
+    /// Scans `root` and its subfolders. `onMatch` is called from the calling thread as items
+    /// are found. Stops early, with `stats.cancelled`, when the surrounding Task is cancelled.
+    @discardableResult
+    public static func scan(
+        root: URL,
+        pattern: Pattern,
+        options: ScanOptions = ScanOptions(),
+        onMatch: (Match) -> Void
+    ) -> ScanStats {
+        var stats = ScanStats()
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isHiddenKey]
+        var enumOptions: FileManager.DirectoryEnumerationOptions = []
+        if !options.includeSystem {
+            enumOptions.insert(.skipsHiddenFiles)
+            enumOptions.insert(.skipsPackageDescendants)
+        }
+        var unreadable = 0
+        guard let walker = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: keys, options: enumOptions,
+            errorHandler: { _, _ in unreadable += 1; return true }
+        ) else {
+            stats.unreadable = 1
+            return stats
+        }
+
+        for case let url as URL in walker {
+            if stats.examined & 0x3FF == 0, Task.isCancelled {
+                stats.cancelled = true
+                break
+            }
+            stats.examined += 1
+            let values = try? url.resourceValues(forKeys: Set(keys))
+            let isDirectory = values?.isDirectory ?? false
+
+            if isDirectory {
+                let path = url.path
+                let name = url.lastPathComponent
+                if otherVolumes.contains(path)
+                    || (!options.includeSystem
+                        && (developerFolders.contains(name) || isSystemPath(path))) {
+                    walker.skipDescendants()
+                    continue
+                }
+            }
+
+            if pattern.matches(url.lastPathComponent) {
+                let extra = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                onMatch(Match(
+                    url: url,
+                    isDirectory: isDirectory && !(values?.isPackage ?? false),
+                    size: extra?.fileSize.map(Int64.init),
+                    modified: extra?.contentModificationDate
+                ))
+            }
+        }
+        stats.unreadable = unreadable
+        return stats
+    }
+}
