@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/imagens/icone.png" width="128" alt="Ícone do Acha.i"></p>
+
 # Acha.i
 
 **Um gerenciador de arquivos para o Mac com a busca do MS-DOS.** · [English](README.en.md)

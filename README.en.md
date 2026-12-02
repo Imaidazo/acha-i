@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/imagens/icone.png" width="128" alt="Acha.i icon"></p>
+
 # Acha.i
 
 **A file manager for the Mac with MS-DOS-style search.** · [Português](README.md)
