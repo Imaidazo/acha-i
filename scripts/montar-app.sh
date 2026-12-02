@@ -1,6 +1,8 @@
 #!/bin/zsh
 # Compila em modo release e monta build/Acha.i.app.
 #
+# ACHAI_UNIVERSAL=1: app for Apple silicon and Intel (to copy to other Macs).
+#
 # Assinatura: com ACHAI_ASSINATURA="Apple Development: Nome (EQUIPE)" usa esse certificado, e o
 # macOS reconhece o app como o mesmo a cada nova compilação (o Acesso Total ao Disco continua
 # valendo). Sem ela, assina "ad hoc": funciona, mas a cada compilação o macOS trata o app como
@@ -8,11 +10,18 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 
-swift build -c release --product AchaI
+# ACHAI_UNIVERSAL=1 builds for both Apple silicon and Intel Macs (for copying to other Macs).
+if [[ "${ACHAI_UNIVERSAL:-}" == 1 ]]; then
+  swift build -c release --product AchaI --arch arm64 --arch x86_64
+  BIN=.build/apple/Products/Release/AchaI
+else
+  swift build -c release --product AchaI
+  BIN=.build/release/AchaI
+fi
 APP="build/Acha.i.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/AchaI "$APP/Contents/MacOS/AchaI"
+cp "$BIN" "$APP/Contents/MacOS/AchaI"
 # Interface languages: Portuguese (the texts in the code) and English.
 cp -R Resources/Localization/*.lproj "$APP/Contents/Resources/"
 
