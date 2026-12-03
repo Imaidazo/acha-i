@@ -10,13 +10,19 @@ final class FolderNode: Identifiable, Hashable {
     let url: URL
     let name: String
     let isVolume: Bool
+    /// A disk the user can eject (external, removable, disk image, network).
+    let isEjectable: Bool
+    /// SF Symbol for favorites; nil for disks and ordinary folders.
+    let symbol: String?
     /// nil until the folder has been opened once.
     private(set) var children: [FolderNode]?
 
-    init(url: URL, name: String? = nil, isVolume: Bool = false) {
+    init(url: URL, name: String? = nil, isVolume: Bool = false, isEjectable: Bool = false, symbol: String? = nil) {
         self.url = url
         self.name = name ?? url.lastPathComponent
         self.isVolume = isVolume
+        self.isEjectable = isEjectable
+        self.symbol = symbol
     }
 
     nonisolated var id: URL { url }
@@ -51,16 +57,39 @@ final class FolderNode: Identifiable, Hashable {
 
     /// Mounted disks, internal first, as the roots of the tree.
     static func volumes() -> [FolderNode] {
-        let keys: [URLResourceKey] = [.volumeLocalizedNameKey, .volumeIsInternalKey]
+        let keys: [URLResourceKey] = [.volumeLocalizedNameKey, .volumeIsInternalKey, .volumeIsEjectableKey,
+                                      .volumeIsRemovableKey, .volumeIsLocalKey]
         let urls = FileManager.default.mountedVolumeURLs(
             includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) ?? []
         return urls
             .map { url -> (FolderNode, Bool) in
                 let v = try? url.resourceValues(forKeys: Set(keys))
                 let name = v?.volumeLocalizedName ?? url.lastPathComponent
-                return (FolderNode(url: url, name: name, isVolume: true), v?.volumeIsInternal ?? false)
+                let isInternal = v?.volumeIsInternal ?? false
+                // As in Finder: anything but the startup disk and other internal disks can be
+                // ejected (external drives, pen drives, disk images, network shares).
+                let ejectable = url.path != "/" && (!isInternal || v?.volumeIsEjectable == true
+                    || v?.volumeIsRemovable == true || v?.volumeIsLocal == false)
+                return (FolderNode(url: url, name: name, isVolume: true, isEjectable: ejectable), isInternal)
             }
             .sorted { $0.1 && !$1.1 }
             .map(\.0)
+    }
+
+    /// Finder's usual favorites, with the names macOS shows in the Mac's language.
+    static func favorites() -> [FolderNode] {
+        let fm = FileManager.default
+        let places: [(URL, String)] = [
+            (fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0], "arrow.down.circle"),
+            (URL(fileURLWithPath: "/Applications"), "a.square"),
+            (fm.urls(for: .desktopDirectory, in: .userDomainMask)[0], "menubar.dock.rectangle"),
+            (fm.urls(for: .documentDirectory, in: .userDomainMask)[0], "doc"),
+            (fm.urls(for: .moviesDirectory, in: .userDomainMask)[0], "film"),
+            (fm.urls(for: .picturesDirectory, in: .userDomainMask)[0], "photo"),
+            (fm.urls(for: .musicDirectory, in: .userDomainMask)[0], "music.note"),
+        ]
+        return places
+            .filter { fm.fileExists(atPath: $0.0.path) }
+            .map { FolderNode(url: $0.0, name: fm.displayName(atPath: $0.0.path), symbol: $0.1) }
     }
 }

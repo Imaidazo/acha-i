@@ -77,6 +77,15 @@ enum Dialogs {
         alert.runModal()
     }
 
+    static func ejectFailed(name: String, reason: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Não foi possível ejetar “\(name)”.")
+        alert.informativeText = reason + "\n\n"
+            + String(localized: "Se algum app estiver usando um arquivo desse disco, feche-o e tente de novo.")
+        alert.runModal()
+    }
+
     static func reportFailures(_ failed: [(URL, String)]) {
         let alert = NSAlert()
         alert.alertStyle = .warning

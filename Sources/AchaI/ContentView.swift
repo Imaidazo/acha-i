@@ -6,14 +6,27 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Bindable var model: SearchModel
     @State private var volumes = FolderNode.volumes()
+    @State private var favorites = FolderNode.favorites()
     @State private var selection: FolderNode?
     private let trashNode = FolderNode(url: Trash.home, name: String(localized: "Lixeira"))
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
+                // The folders everyone is used to from Finder's sidebar.
+                Section("Favoritos") {
+                    ForEach(favorites) { node in
+                        Label(node.name, systemImage: node.symbol ?? "folder")
+                            .contentShape(.rect)
+                            .simultaneousGesture(TapGesture().onEnded { clickedInTree(node) })
+                            .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: node.url) }
+                            .tag(node)
+                    }
+                }
                 Section("Discos") {
-                    ForEach(volumes) { FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop) }
+                    ForEach(volumes) {
+                        FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop, onEject: model.eject)
+                    }
                 }
                 Section("Locais") {
                     HStack {
@@ -32,6 +45,16 @@ struct ContentView: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+            // A disk plugged in or ejected (here or anywhere else) updates the tree at once.
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+                volumes = FolderNode.volumes()
+            }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
+                volumes = FolderNode.volumes()
+                if let folder = model.folder, !FileManager.default.fileExists(atPath: folder.path) {
+                    model.navigate(to: FileManager.default.homeDirectoryForCurrentUser)
+                }
+            }
         } detail: {
             VStack(spacing: 0) {
                 if model.unreadable > 0 {
@@ -132,7 +155,9 @@ struct ContentView: View {
     }
 
     private func displayName(_ url: URL) -> String {
-        volumes.first { $0.url == url }?.name ?? url.lastPathComponent
+        // The name Finder shows: "Aplicativos", "Mesa"… in the Mac's language, not the folder's
+        // name on disk ("Applications", "Desktop").
+        volumes.first { $0.url == url }?.name ?? FileManager.default.displayName(atPath: url.path)
     }
 
     /// For checking the window from the command line:
@@ -175,7 +200,8 @@ struct ContentView: View {
                 case "col": model.pickInColumn(model.columnPath.count, find(arg))
                 case "clique-col0": model.pickInColumn(0, model.folder?.appendingPathComponent(arg))
                 case "clique-arvore": clickedInTree(volumes.first { $0.url == model.folder } ?? FolderNode(url: model.folder!))
-                case "arvore": selection = arg == "lixeira" ? trashNode : volumes.first { $0.name == arg }
+                case "arvore": selection = arg == "lixeira" ? trashNode : (volumes + favorites).first { $0.name == arg }
+                case "favorito": if let node = favorites.first(where: { $0.name == arg }) { clickedInTree(node) }
                 case "ir": model.navigate(to: URL(fileURLWithPath: arg))
                 case "info": model.showInfo()
                 case "renomear": model.startRename()
@@ -186,6 +212,7 @@ struct ContentView: View {
                 case "recortar": model.copyToPasteboard(cut: true)
                 case "colar": model.paste()
                 case "duplicados": model.findDuplicates()
+                case "ejetar": if let v = volumes.first(where: { $0.name == arg }) { model.eject(v.url, name: v.name) }
                 case "clicar": TestClicks.click(rowNamed: arg, in: model)  // a real mouse click on that row
                 case "clique-duplo": TestClicks.click(rowNamed: arg, in: model, double: true)
                 case "esperar": try? await Task.sleep(for: .seconds(Double(arg) ?? 5))
@@ -213,6 +240,7 @@ struct FolderTreeRow: View {
     let node: FolderNode
     var onClick: ((FolderNode) -> Void)?
     var onDrop: (([URL], URL) -> Bool)?
+    var onEject: ((URL, String) -> Void)?
     @State private var expanded = false
 
     var body: some View {
@@ -223,11 +251,25 @@ struct FolderTreeRow: View {
                 ProgressView().controlSize(.small)
             }
         } label: {
-            Label(node.name, systemImage: node.isVolume ? "internaldrive" : "folder")
-                .contentShape(.rect)
-                .simultaneousGesture(TapGesture().onEnded { onClick?(node) })
-                .dropDestination(for: URL.self) { urls, _ in onDrop?(urls, node.url) ?? false }
-                .tag(node)
+            HStack {
+                Label(node.name, systemImage: node.isVolume ? (node.isEjectable ? "externaldrive" : "internaldrive") : "folder")
+                    .contentShape(.rect)
+                    .simultaneousGesture(TapGesture().onEnded { onClick?(node) })
+                    .dropDestination(for: URL.self) { urls, _ in onDrop?(urls, node.url) ?? false }
+                if node.isEjectable, let onEject {
+                    Spacer()
+                    Button("Ejetar “\(node.name)”", systemImage: "eject.fill") { onEject(node.url, node.name) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Ejetar “\(node.name)”")
+                }
+            }
+            .contextMenu {
+                if node.isEjectable, let onEject {
+                    Button("Ejetar “\(node.name)”") { onEject(node.url, node.name) }
+                }
+            }
+            .tag(node)
         }
         .onChange(of: expanded) { _, open in
             if open { Task { await node.loadChildren() } }

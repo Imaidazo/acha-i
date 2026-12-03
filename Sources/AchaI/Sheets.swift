@@ -48,7 +48,7 @@ struct PathBar: View {
         var current = volume
         for part in inner {
             current.appendPathComponent(part)
-            steps.append(Step(name: part, url: current))
+            steps.append(Step(name: FileManager.default.displayName(atPath: current.path), url: current))
         }
         return steps
     }

@@ -350,6 +350,66 @@ final class SearchModel {
         }
     }
 
+    // MARK: Disks
+
+    /// Ejects a disk, as Finder does. If Acha.i is showing something on that disk it steps out
+    /// first, so that Acha.i itself does not keep the disk busy.
+    func eject(_ volume: URL, name: String) {
+        let volumePath = volume.standardizedFileURL.path
+        if let current = folder?.standardizedFileURL.path,
+           current == volumePath || current.hasPrefix(volumePath + "/") {
+            navigate(to: FileManager.default.homeDirectoryForCurrentUser)
+        }
+        busy = String(localized: "Ejetando “\(name)”…")
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var failure: String?
+            let image = SearchModel.diskImageDevice(mountedAt: volume)
+            do {
+                try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
+                // A disk image (.dmg) is only unmounted by that call; Finder also releases the
+                // image itself, so it does not stay attached until the next restart.
+                if let image { SearchModel.run("/usr/bin/hdiutil", ["detach", image, "-quiet"]) }
+            } catch {
+                failure = error.localizedDescription
+            }
+            await self?.finishEject(name: name, failure: failure)
+        }
+    }
+
+    /// The device of the disk image mounted at `volume` (nil when it is a real disk).
+    nonisolated static func diskImageDevice(mountedAt volume: URL) -> String? {
+        guard let data = run("/usr/bin/hdiutil", ["info", "-plist"]),
+              let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let images = info["images"] as? [[String: Any]] else { return nil }
+        let path = volume.standardizedFileURL.path
+        for image in images {
+            let entities = image["system-entities"] as? [[String: Any]] ?? []
+            if entities.contains(where: { ($0["mount-point"] as? String) == path }) {
+                return entities.first?["dev-entry"] as? String
+            }
+        }
+        return nil
+    }
+
+    @discardableResult
+    nonisolated static func run(_ tool: String, _ args: [String]) -> Data? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? data : nil
+    }
+
+    private func finishEject(name: String, failure: String?) {
+        busy = nil
+        if let failure { Dialogs.ejectFailed(name: name, reason: failure) }
+    }
+
     // MARK: Duplicates
 
     /// Groups identical files: among the search results on screen, or else in the open folder
