@@ -11,75 +11,198 @@ struct AchaIApp: App {
         Window("Acha.i", id: "principal") {
             ContentView(model: model)
                 .frame(minWidth: 900, minHeight: 480)
+                .focusedSceneValue(\.searchModel, model)
                 .onAppear { KeyHandler.install(model) }
         }
-        .commands { MenuCommands(model: model) }
+        .commands {
+            MenuCommands()
+            SidebarCommands()   // Visualizar › Ocultar/Mostrar barra lateral (⌃⌘S)
+            ToolbarCommands()   // Visualizar › Ocultar barra de ferramentas
+        }
+
+        Window(String(localized: "Ajuda do Acha.i"), id: "ajuda") {
+            HelpView()
+        }
+        .defaultSize(width: 640, height: 720)
     }
 }
 
-/// The menu bar, with Finder's shortcuts. Menu shortcuts work wherever the focus is in the
-/// window (keys handled by the list itself did not: ⌘⌫ never reached it).
+/// The window the menus act on (the one in front).
+struct SearchModelKey: FocusedValueKey {
+    typealias Value = SearchModel
+}
+
+extension FocusedValues {
+    var searchModel: SearchModel? {
+        get { self[SearchModelKey.self] }
+        set { self[SearchModelKey.self] = newValue }
+    }
+}
+
+/// The menu bar, with Finder's menus and shortcuts. Menu shortcuts work wherever the focus is
+/// in the window (keys handled by the list itself did not: ⌘⌫ never reached it).
 struct MenuCommands: Commands {
-    let model: SearchModel
+    @FocusedValue(\.searchModel) private var model: SearchModel?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Nova pasta", action: model.newFolder)
+            Button("Nova pasta") { model?.newFolder() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
         }
         CommandGroup(after: .newItem) {
             Divider()
-            Button("Abrir") { model.open() }
+            Button("Abrir") { model?.open() }
                 .keyboardShortcut("o")
-            Button("Informações") { model.showInfo() }
+            Button("Informações") { model?.showInfo() }
                 .keyboardShortcut("i")
-            Button("Renomear") { model.startRename() }
-            Button("Duplicar") { model.duplicate() }
+            Button("Renomear") { model?.startRename() }
+            Button("Duplicar") { model?.duplicate() }
                 .keyboardShortcut("d")
-            Button("Comprimir") { model.compress() }
+            Button("Comprimir") { model?.compress() }
+            Divider()
+            ShareMenu(urls: model?.selectedRows().map(\.url) ?? [])
+            Divider()
+            Button("Procurar duplicados") { model?.findDuplicates() }
+                .keyboardShortcut("d", modifiers: [.command, .shift, .option])
             Divider()
             Button("Mover para a Lixeira") {
                 // In the search field ⌘⌫ deletes text; files go only when the list has focus.
-                if !KeyHandler.isEditingText { model.trash() }
+                if !KeyHandler.isEditingText { model?.trash() }
             }
             .keyboardShortcut(.delete)
+        }
+        CommandGroup(replacing: .printItem) {
+            Button("Imprimir…") { model?.printSelection() }
+                .keyboardShortcut("p")
+                .disabled(model?.selectedRows().contains { !$0.isDirectory } != true)
         }
         // ⌘X ⌘C ⌘V ⌘A act on files, or on text while typing in a field.
         CommandGroup(replacing: .pasteboard) {
             Button("Recortar") {
-                KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.cut(_:))) : model.copyToPasteboard(cut: true)
+                KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.cut(_:))) : model?.copyToPasteboard(cut: true)
             }
             .keyboardShortcut("x")
             Button("Copiar") {
-                KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.copy(_:))) : model.copyToPasteboard()
+                KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.copy(_:))) : model?.copyToPasteboard()
             }
             .keyboardShortcut("c")
             Button("Colar") {
-                KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.paste(_:))) : model.paste()
+                KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.paste(_:))) : model?.paste()
             }
             .keyboardShortcut("v")
             Button("Selecionar tudo") {
-                KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.selectAll(_:))) : model.selectAll()
+                KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.selectAll(_:))) : model?.selectAll()
             }
             .keyboardShortcut("a")
         }
-        CommandGroup(after: .newItem) {
-            Button("Procurar duplicados", action: model.findDuplicates)
-                .keyboardShortcut("d", modifiers: [.command, .shift])
-        }
         CommandMenu("Ir") {
-            Button("Voltar", action: model.goBack).keyboardShortcut("[")
-            Button("Avançar", action: model.goForward).keyboardShortcut("]")
-            Button("Pasta acima", action: model.goUp).keyboardShortcut(.upArrow)
+            Button("Voltar") { model?.goBack() }.keyboardShortcut("[")
+            Button("Avançar") { model?.goForward() }.keyboardShortcut("]")
+            Button("Pasta acima") { model?.goUp() }.keyboardShortcut(.upArrow)
+            Divider()
+            // Finder's places, with Finder's shortcuts.
+            ForEach(GoPlace.all) { place in
+                Button(place.name) { model?.navigate(to: place.url) }
+                    .keyboardShortcut(place.key, modifiers: place.modifiers)
+                    .disabled(!FileManager.default.fileExists(atPath: place.url.path))
+            }
+            Button("AirDrop…") {
+                if let urls = model?.selectedRows().map(\.url), !urls.isEmpty {
+                    NSSharingService(named: .sendViaAirDrop)?.perform(withItems: urls)
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(model?.selection.isEmpty != false)
+            Divider()
+            Menu("Pastas recentes") {
+                ForEach(model?.recentFolders ?? [], id: \.self) { url in
+                    Button(FileManager.default.displayName(atPath: url.path)) { model?.navigate(to: url) }
+                }
+            }
+            Divider()
+            Button("Ir para a pasta…") { model?.sheet = .goToFolder }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+            Button("Conectar ao servidor…") { model?.sheet = .connectToServer }
+                .keyboardShortcut("k")
         }
         CommandGroup(before: .toolbar) {
-            Button("Ícones") { model.viewMode = .icons }.keyboardShortcut("1")
-            Button("Lista") { model.viewMode = .list }.keyboardShortcut("2")
-            Button("Colunas") { model.viewMode = .columns }.keyboardShortcut("3")
+            Button("Ícones") { model?.viewMode = .icons }.keyboardShortcut("1")
+            Button("Lista") { model?.viewMode = .list }.keyboardShortcut("2")
+            Button("Colunas") { model?.viewMode = .columns }.keyboardShortcut("3")
             Divider()
-            Button("Pré-visualizar (espaço)") { model.quickLook() }
+            Menu("Ordenar por") {
+                Button("Nome") { model?.sort(by: KeyPathComparator(\Row.name, comparator: .localizedStandard)) }
+                Button("Tipo") { model?.sort(by: KeyPathComparator(\Row.kind, comparator: .localizedStandard)) }
+                Button("Data de modificação") { model?.sort(by: KeyPathComparator(\Row.modified, order: .reverse)) }
+                Button("Tamanho") { model?.sort(by: KeyPathComparator(\Row.size, order: .reverse)) }
+            }
+            Divider()
+            Button(model?.showPathBar == false ? "Mostrar barra de caminho" : "Ocultar barra de caminho") {
+                model?.showPathBar.toggle()
+            }
+            .keyboardShortcut("p", modifiers: [.command, .option])
+            Button(model?.showStatusBar == false ? "Mostrar barra de estado" : "Ocultar barra de estado") {
+                model?.showStatusBar.toggle()
+            }
+            .keyboardShortcut("/")
+            Divider()
+            Button("Aumentar ícones") { if let m = model { m.iconSize = min(m.iconSize + 16, 160) } }
+                .keyboardShortcut("+")
+            Button("Diminuir ícones") { if let m = model { m.iconSize = max(m.iconSize - 16, 32) } }
+                .keyboardShortcut("-")
+            Divider()
+            Button("Pré-visualizar (espaço)") { model?.quickLook() }
             Divider()
         }
+        CommandGroup(replacing: .help) {
+            Button("Ajuda do Acha.i") { openWindow(id: "ajuda") }
+                .keyboardShortcut("?")
+        }
+    }
+}
+
+/// Arquivo › Compartilhar: the share services macOS offers for the selection (Mail, Messages,
+/// AirDrop, Notes…), listed straight in the menu.
+struct ShareMenu: View {
+    let urls: [URL]
+
+    var body: some View {
+        Menu("Compartilhar") {
+            ForEach(NSSharingService.sharingServices(forItems: urls), id: \.title) { service in
+                Button(service.title) { service.perform(withItems: urls) }
+            }
+        }
+        .disabled(urls.isEmpty)
+    }
+}
+
+/// Places in Finder's Go menu, with its shortcuts.
+struct GoPlace: Identifiable {
+    let url: URL
+    let key: KeyEquivalent
+    let modifiers: EventModifiers
+    /// Finder's own name where it differs from the folder's ("Computador", "Pasta pessoal").
+    var title: String?
+    var id: URL { url }
+    var name: String { title ?? FileManager.default.displayName(atPath: url.path) }
+
+    static var all: [GoPlace] {
+        let fm = FileManager.default
+        let dir = { (d: FileManager.SearchPathDirectory) in fm.urls(for: d, in: .userDomainMask)[0] }
+        return [
+            GoPlace(url: dir(.documentDirectory), key: "o", modifiers: [.command, .shift]),
+            GoPlace(url: dir(.desktopDirectory), key: "d", modifiers: [.command, .shift]),
+            GoPlace(url: dir(.downloadsDirectory), key: "l", modifiers: [.command, .option]),
+            GoPlace(url: fm.homeDirectoryForCurrentUser, key: "h", modifiers: [.command, .shift],
+                    title: String(localized: "Pasta pessoal")),
+            GoPlace(url: URL(fileURLWithPath: "/Volumes"), key: "c", modifiers: [.command, .shift],
+                    title: String(localized: "Computador")),
+            GoPlace(url: fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs"),
+                    key: "i", modifiers: [.command, .shift]),
+            GoPlace(url: URL(fileURLWithPath: "/Applications"), key: "a", modifiers: [.command, .shift]),
+            GoPlace(url: URL(fileURLWithPath: "/Applications/Utilities"), key: "u", modifiers: [.command, .shift]),
+        ]
     }
 }
 
@@ -235,6 +358,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             stack.append(contentsOf: v.subviews)
         }
+        // The menu bar, written out (menus never show up in a picture of the window).
+        func menuLines(_ menu: NSMenu, _ depth: Int) {
+            for item in menu.items where !item.isSeparatorItem {
+                let key = item.keyEquivalent.isEmpty ? "" : "  [\(item.keyEquivalentModifierMask.rawValue)+\(item.keyEquivalent)]"
+                report += String(repeating: "  ", count: depth) + item.title + key + (item.isEnabled ? "" : "  (desativado)") + "\n"
+                if let sub = item.submenu, depth < 2 { menuLines(sub, depth + 1) }
+            }
+        }
+        if let main = NSApp.mainMenu { report += "== menus\n"; menuLines(main, 0) }
         try? report.write(toFile: path + ".txt", atomically: true, encoding: .utf8)
     }
 

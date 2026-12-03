@@ -11,6 +11,8 @@ struct Row: Identifiable, Hashable, Sendable {
     let isDirectory: Bool
     let size: Int64
     let modified: Date
+    /// For Visualizar › Ordenar por › Tipo: the extension, as a sortable kind.
+    var kind: String { isDirectory ? "" : url.pathExtension.lowercased() }
     /// Duplicates view: which group of identical files this belongs to (1, 2, …).
     var group = 0
 
@@ -62,12 +64,16 @@ enum Sheet: Identifiable {
     case pickFolder(FileOps.Mode, [URL])
     case info(URL)
     case createFolder(URL)
+    case goToFolder
+    case connectToServer
 
     var id: String {
         switch self {
         case .pickFolder(let mode, let urls): "pick-\(mode)-\(urls.count)"
         case .info(let url): "info-\(url.path)"
         case .createFolder(let url): "create-\(url.path)"
+        case .goToFolder: "goto"
+        case .connectToServer: "connect"
         }
     }
 }
@@ -109,6 +115,21 @@ final class SearchModel {
     var selection = Set<URL>()
     var viewMode = ViewMode.list
     var sheet: Sheet?
+    // View options (Visualizar), remembered between launches.
+    var showPathBar = UserDefaults.standard.object(forKey: "mostrarCaminho") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showPathBar, forKey: "mostrarCaminho") }
+    }
+    var showStatusBar = UserDefaults.standard.object(forKey: "mostrarEstado") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showStatusBar, forKey: "mostrarEstado") }
+    }
+    /// Thumbnail size in the icon view (Visualizar › Aumentar/Diminuir ícones).
+    var iconSize = UserDefaults.standard.object(forKey: "tamanhoIcones") as? Double ?? 64 {
+        didSet { UserDefaults.standard.set(iconSize, forKey: "tamanhoIcones") }
+    }
+    /// Ir › Pastas recentes, newest first.
+    private(set) var recentFolders: [URL] =
+        (UserDefaults.standard.stringArray(forKey: "pastasRecentes") ?? []).map { URL(fileURLWithPath: $0) }
+
     /// The item whose name is being edited in place (Enter, as in Finder).
     var editingURL: URL?
     /// Column view: the item picked in each column, left to right.
@@ -196,8 +217,77 @@ final class SearchModel {
         columnPath = []
         // Leaving the folder drops a rename that was started and not used.
         editingURL = nil
+        addRecent(url)
         watch(url)
         run()
+    }
+
+    private func addRecent(_ url: URL) {
+        guard url != Trash.home else { return }
+        recentFolders.removeAll { $0 == url }
+        recentFolders.insert(url, at: 0)
+        recentFolders = Array(recentFolders.prefix(10))
+        UserDefaults.standard.set(recentFolders.map(\.path), forKey: "pastasRecentes")
+    }
+
+    /// Ir › Ir para a pasta…: a typed path ("~" allowed). A file is shown inside its folder.
+    /// Returns an error message to show, or nil when done.
+    func goTo(path typed: String) -> String? {
+        let path = (typed.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
+        var isDirectory: ObjCBool = false
+        guard !path.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
+            return String(localized: "Essa pasta não existe.")
+        }
+        sheet = nil
+        let url = URL(fileURLWithPath: path)
+        if isDirectory.boolValue && PathBar.isFolder(url) { navigate(to: url) } else { revealInFolder(url) }
+        return nil
+    }
+
+    /// Ir › Conectar ao servidor…: mounts smb://, afp://, nfs://… and opens it. macOS asks for
+    /// the password itself when needed.
+    func connect(to address: String) -> String? {
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespaces)), url.scheme != nil, url.host != nil else {
+            return String(localized: "Endereço inválido. Exemplo: smb://servidor/pasta")
+        }
+        sheet = nil
+        busy = String(localized: "Conectando a \(url.host ?? address)…")
+        ServerMount.mount(url) { [weak self] mountPoint, failure in
+            self?.busy = nil
+            if let mountPoint {
+                self?.navigate(to: mountPoint)
+            } else {
+                Dialogs.reportFailures([(url, failure ?? String(localized: "não foi possível conectar"))])
+            }
+        }
+        return nil
+    }
+
+    func sort(by order: KeyPathComparator<Row>) {
+        sortOrder = [order]
+        resort()
+    }
+
+    // MARK: Print and share
+
+    /// Arquivo › Imprimir: asks each file's own app to print it, as Finder does (the app shows
+    /// its print window). Folders are skipped.
+    func printSelection() {
+        let files = selectedRows().filter { !$0.isDirectory }.map(\.url)
+        let byApp = Dictionary(grouping: files) { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+        for (app, urls) in byApp {
+            guard let app else { continue }
+            let list = NSAppleEventDescriptor.list()
+            for (i, url) in urls.enumerated() { list.insert(NSAppleEventDescriptor(fileURL: url), at: i + 1) }
+            let event = NSAppleEventDescriptor(
+                eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEPrintDocuments),
+                targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
+                transactionID: AETransactionID(kAnyTransactionID))
+            event.setParam(list, forKeyword: keyDirectObject)
+            let config = NSWorkspace.OpenConfiguration()
+            config.appleEvent = event
+            NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: config)
+        }
     }
 
     func goBack() {

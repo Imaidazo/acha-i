@@ -7,6 +7,7 @@ struct ContentView: View {
     @Bindable var model: SearchModel
     @State private var volumes = FolderNode.volumes()
     @State private var favorites = FolderNode.favorites()
+    @Environment(\.openWindow) private var openWindow
     @State private var selection: FolderNode?
     private let trashNode = FolderNode(url: Trash.home, name: String(localized: "Lixeira"))
 
@@ -66,14 +67,16 @@ struct ContentView: View {
                 case .columns:
                     if model.isSearchResult { SearchColumnsView(model: model) } else { ColumnBrowser(model: model) }
                 }
-                Divider()
-                if let focus = model.focusURL {
+                if model.showPathBar, let focus = model.focusURL {
+                    Divider()
                     PathBar(url: focus) { model.navigate(to: $0) }
                         .padding(.horizontal, 16)
                         .frame(height: 28)
-                    Divider()
                 }
-                StatusBar(model: model)
+                if model.showStatusBar {
+                    Divider()
+                    StatusBar(model: model)
+                }
             }
         }
         .searchable(text: $model.query, placement: .toolbar, prompt: Text(verbatim: String(localized: "*.PDF, A*.PDF, jogo.*")))
@@ -106,6 +109,16 @@ struct ContentView: View {
                 } onCancel: { model.sheet = nil }
             case .info(let url):
                 InfoSheet(url: url) { model.sheet = nil; model.navigate(to: $0) } onClose: { model.sheet = nil }
+            case .goToFolder:
+                NameSheet(title: String(localized: "Ir para a pasta"), action: String(localized: "Ir"), initial: "",
+                          placeholder: String(localized: "~/Documents ou /Volumes/…")) {
+                    model.goTo(path: $0)
+                } onCancel: { model.sheet = nil }
+            case .connectToServer:
+                NameSheet(title: String(localized: "Conectar ao servidor"), action: String(localized: "Conectar"),
+                          initial: "smb://", placeholder: "smb://servidor/pasta") {
+                    model.connect(to: $0)
+                } onCancel: { model.sheet = nil }
             }
         }
         .onAppear(perform: applyLaunchArguments)
@@ -131,7 +144,7 @@ struct ContentView: View {
             ShareButton(urls: model.selectedRows().map(\.url))
             Button("Duplicados", systemImage: "doc.on.doc", action: model.findDuplicates)
                 .disabled(model.folder == nil || model.isTrash)
-                .help("Achar arquivos idênticos na pasta aberta (ou entre os resultados da busca) (⇧⌘D)")
+                .help("Achar arquivos idênticos na pasta aberta (ou entre os resultados da busca) (⌥⇧⌘D)")
             Picker("Visualização", selection: $model.viewMode) {
                 ForEach(ViewMode.allCases) { mode in
                     Label(mode.title, systemImage: mode.symbol).tag(mode)
@@ -212,6 +225,16 @@ struct ContentView: View {
                 case "recortar": model.copyToPasteboard(cut: true)
                 case "colar": model.paste()
                 case "duplicados": model.findDuplicates()
+                case "ajuda": openWindow(id: "ajuda")
+                case "ajuda-imagem": // draws the help text to <arg>.png, outside any window
+                    let renderer = ImageRenderer(content: HelpContent().frame(width: 640))
+                    renderer.scale = 1
+                    if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                       let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: arg))
+                    }
+                case "ir-para": model.sheet = .goToFolder; _ = model.goTo(path: arg)
+                case "barras": model.showPathBar.toggle(); model.showStatusBar.toggle()
                 case "ejetar": if let v = volumes.first(where: { $0.name == arg }) { model.eject(v.url, name: v.name) }
                 case "clicar": TestClicks.click(rowNamed: arg, in: model)  // a real mouse click on that row
                 case "clique-duplo": TestClicks.click(rowNamed: arg, in: model, double: true)
@@ -365,11 +388,12 @@ struct IconGridView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 16)], spacing: 16) {
+            let cell = model.iconSize + 48
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: cell), spacing: 16)], spacing: 16) {
                 ForEach(model.rows) { row in
                     let selected = model.selection.contains(row.url)
                     VStack(spacing: 4) {
-                        Thumbnail(url: row.url, size: 64)
+                        Thumbnail(url: row.url, size: model.iconSize)
                         NameText(model: model, row: row, lines: 2)
                             .font(.callout)
                             .multilineTextAlignment(.center)
@@ -377,7 +401,7 @@ struct IconGridView: View {
                             .background(selected ? Color.accentColor : .clear, in: .rect(cornerRadius: 4))
                             .foregroundStyle(selected ? .white : .primary)
                     }
-                    .frame(width: 112, height: 112)
+                    .frame(width: cell, height: cell)
                     .padding(4)
                     .background(selected ? Color.secondary.opacity(0.15) : .clear, in: .rect(cornerRadius: 8))
                     .contentShape(.rect)
@@ -580,7 +604,7 @@ struct RowMenu: View {
                 OpenWithMenu(file: first.url) { model.openWith($0, ids) }
             }
             if model.isSearchResult, rows.count == 1, let row = rows.first {
-                Button("Ir para a pasta") { model.revealInFolder(row.url) }
+                Button("Mostrar na pasta") { model.revealInFolder(row.url) }
             }
             if model.isTrash {
                 Button("Devolver") { model.putBack(ids) }
