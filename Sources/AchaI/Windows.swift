@@ -13,6 +13,7 @@ struct BrowserWindow: View {
     /// Where the window opens; nil for the first window of a launch.
     let start: URL?
     @State private var model = SearchModel()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ContentView(model: model, start: start)
@@ -22,7 +23,11 @@ struct BrowserWindow: View {
                 Windows.register(window, model)
                 Windows.joinPendingTab(window)
             })
-            .onAppear { KeyHandler.install() }
+            .onAppear {
+                KeyHandler.install()
+                // The Dock menu lives in AppKit, which cannot open SwiftUI windows by itself.
+                Windows.openNew = { folder in openWindow(id: "principal", value: WindowStart(folder: folder)) }
+            }
     }
 }
 
@@ -35,6 +40,36 @@ enum Windows {
         weak var model: SearchModel?
     }
     private static var entries: [Entry] = []
+    /// Opens a new window at a folder (set by the first window; used by the Dock menu).
+    static var openNew: ((URL) -> Void)?
+
+    /// The window in front, or a new one if none is open.
+    static func frontWindow(_ then: @escaping @MainActor (NSWindow?, SearchModel?) -> Void) {
+        NSApp.activate()
+        if let model = current, let window = entries.first(where: { $0.model === model })?.window {
+            window.makeKeyAndOrderFront(nil)
+            then(window, model)
+        } else {
+            openNew?(FileManager.default.homeDirectoryForCurrentUser)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                then(entries.last?.window, entries.last?.model)
+            }
+        }
+    }
+
+    /// Buscar (Dock menu, ⌘F): the window comes forward with the cursor in its search field.
+    static func focusSearch() {
+        frontWindow { window, _ in
+            let field = window?.toolbar?.items.compactMap { $0 as? NSSearchToolbarItem }.first
+            field?.beginSearchInteraction()
+        }
+    }
+
+    /// Ir para a pasta… from the Dock menu.
+    static func goToFolder() {
+        frontWindow { _, model in model?.sheet = .goToFolder }
+    }
+
     /// Set by "Nova aba": the window the next new window joins as a tab.
     private static var tabParent: NSWindow?
 

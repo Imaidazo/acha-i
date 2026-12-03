@@ -36,6 +36,7 @@
 "Avançar para onde você estava antes de voltar (⌘])" = "Go forward to where you were before going back (⌘])";
 "Avançar" = "Forward";
 "Bloqueado" = "Locked";
+"Buscar" = "Find";
 "Caminho" = "Path";
 "Cancelar" = "Cancel";
 "Clique numa pasta à esquerda ou dê clique duplo numa pasta da lista. Voltar e Avançar ficam no alto da janela. Ir › Ir para a pasta (⇧⌘G) aceita um caminho digitado. A barra de caminho, no rodapé, mostra onde está o item selecionado; clique numa pasta dela para ir até lá." = "Click a folder on the left or double-click a folder in the list. Back and Forward are at the top of the window. Go › Go to Folder (⇧⌘G) takes a typed path. The path bar at the bottom shows where the selected item is; click a folder in it to go there.";

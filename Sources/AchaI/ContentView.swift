@@ -284,6 +284,17 @@ struct ContentView: View {
                 case "ajuda": openWindow(id: "ajuda")
                 case "ir-na-frente": Windows.current?.navigate(to: URL(fileURLWithPath: arg))
                 case "colar-na-frente": Windows.current?.paste()
+                case "dock": // dock:<item> — runs an item of the Dock menu, as a right-click on the icon would
+                    let menu = NSApp.delegate?.applicationDockMenu?(NSApp)
+                    print("menu do Dock:", menu?.items.map(\.title) ?? [])
+                    if let item = menu?.items.first(where: { $0.title == arg }), let action = item.action {
+                        NSApp.sendAction(action, to: item.target, from: item)
+                    }
+                case "foco": // prints what has the keyboard focus
+                    let responder = NSApp.keyWindow?.firstResponder
+                    var view = responder as? NSView
+                    while let v = view, !(v is NSSearchField) { view = v.superview }
+                    print("foco no campo de busca:", view is NSSearchField, "· janela com folha aberta:", NSApp.keyWindow?.attachedSheet != nil || NSApp.mainWindow?.attachedSheet != nil)
                 case "nova-janela": openWindow(id: "principal", value: WindowStart(folder: model.folder!))
                 case "nova-aba": Windows.requestTab(from: NSApp.mainWindow); openWindow(id: "principal", value: WindowStart(folder: model.folder!))
                 case "imprimir": model.printSelection()

@@ -58,6 +58,8 @@ struct MenuCommands: Commands {
             .keyboardShortcut("t")
             Button("Nova pasta") { model?.newFolder() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("Buscar") { Windows.focusSearch() }
+                .keyboardShortcut("f")
         }
         CommandGroup(after: .newItem) {
             Divider()
@@ -180,6 +182,24 @@ struct MenuCommands: Commands {
             Button("Ajuda do Acha.i") { openWindow(id: "ajuda") }
                 .keyboardShortcut("?")
         }
+    }
+}
+
+/// A menu item that runs a closure (for the Dock menu, built in AppKit).
+@MainActor
+final class DockItem: NSMenuItem {
+    private let run: @MainActor () -> Void
+
+    init(_ title: String, _ run: @escaping @MainActor () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(runAction), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func runAction() {
+        run()
     }
 }
 
@@ -436,6 +456,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let value = view.accessibilityValue() as? String, !value.isEmpty { out.append(value) }
         if let label = view.accessibilityLabel(), !label.isEmpty { out.append(label) }
         return out + view.subviews.flatMap(texts(in:))
+    }
+
+    /// Right-click on Acha.i's icon in the Dock.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(DockItem(String(localized: "Nova janela")) {
+            NSApp.activate()
+            Windows.openNew?(Windows.current?.folder ?? FileManager.default.homeDirectoryForCurrentUser)
+        })
+        menu.addItem(DockItem(String(localized: "Buscar"), Windows.focusSearch))
+        menu.addItem(DockItem(String(localized: "Ir para a pasta…"), Windows.goToFolder))
+        return menu
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
