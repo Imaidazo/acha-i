@@ -5,14 +5,11 @@ import SwiftUI
 @main
 struct AchaIApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var model = SearchModel()
 
     var body: some Scene {
-        Window("Acha.i", id: "principal") {
-            ContentView(model: model)
-                .frame(minWidth: 900, minHeight: 480)
-                .focusedSceneValue(\.searchModel, model)
-                .onAppear { KeyHandler.install(model) }
+        // Any number of windows and tabs, each with its own folder (the value: where it opens).
+        WindowGroup("Acha.i", id: "principal", for: WindowStart.self) { $start in
+            BrowserWindow(start: start?.folder)
         }
         .commands {
             MenuCommands()
@@ -45,8 +42,20 @@ struct MenuCommands: Commands {
     @FocusedValue(\.searchModel) private var model: SearchModel?
     @Environment(\.openWindow) private var openWindow
 
+    private var here: URL {
+        model?.targetFolder ?? model?.folder ?? FileManager.default.homeDirectoryForCurrentUser
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            // New windows and tabs open where the window in front is, as in Finder.
+            Button("Nova janela") { openWindow(id: "principal", value: WindowStart(folder: here)) }
+                .keyboardShortcut("n")
+            Button("Nova aba") {
+                Windows.requestTab(from: NSApp.keyWindow?.sheetParent ?? NSApp.keyWindow)
+                openWindow(id: "principal", value: WindowStart(folder: here))
+            }
+            .keyboardShortcut("t")
             Button("Nova pasta") { model?.newFolder() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
         }
@@ -156,6 +165,16 @@ struct MenuCommands: Commands {
             Divider()
             Button("Pré-visualizar (espaço)") { model?.quickLook() }
             Divider()
+            Button("Mostrar ou ocultar barra de abas") { NSApp.sendAction(#selector(NSWindow.toggleTabBar(_:)), to: nil, from: nil) }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("Mostrar todas as abas") { NSApp.sendAction(#selector(NSWindow.toggleTabOverview(_:)), to: nil, from: nil) }
+                .keyboardShortcut("\\", modifiers: [.command, .shift])
+            Divider()
+        }
+        CommandGroup(after: .windowArrangement) {
+            Divider()
+            Button("Juntar todas as janelas") { NSApp.sendAction(#selector(NSWindow.mergeAllWindows(_:)), to: nil, from: nil) }
+            Button("Mover aba para nova janela") { NSApp.sendAction(#selector(NSWindow.moveTabToNewWindow(_:)), to: nil, from: nil) }
         }
         CommandGroup(replacing: .help) {
             Button("Ajuda do Acha.i") { openWindow(id: "ajuda") }
@@ -225,9 +244,10 @@ enum KeyHandler {
         NSApp.sendAction(action, to: nil, from: nil)
     }
 
-    static func install(_ model: SearchModel) {
+    static func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard let model = Windows.current else { return event }
             let plain = event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
             guard plain, model.sheet == nil, model.editingURL == nil else { return event }
             // Enter on one selected item edits its name in place, as in Finder.
@@ -243,7 +263,7 @@ enum KeyHandler {
             }
             return event
         }
-        installClickToRename(model)
+        installClickToRename()
     }
 
     /// Finder's slow second click: a single click on the item that was already selected edits
@@ -252,8 +272,9 @@ enum KeyHandler {
     /// Decided on mouse down: a list tracks the rest of the click (drag, mouse up) itself, so
     /// those events never reach a window-level monitor. Click detectors on list rows are not an
     /// option either, they stop the rows from being selected.
-    private static func installClickToRename(_ model: SearchModel) {
+    private static func installClickToRename() {
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            guard let model = Windows.current else { return event }
             pendingRename?.cancel()
             pendingRename = nil
             // A double click on the item whose name is being edited opens it: the unused rename
@@ -382,6 +403,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 report += String(repeating: "  ", count: depth) + item.title + key + (item.isEnabled ? "" : "  (desativado)") + "\n"
                 if let sub = item.submenu, depth < 2 { menuLines(sub, depth + 1) }
             }
+        }
+        report += "== janelas\n"
+        for window in NSApp.windows where window.isVisible && !(window is NSPanel) {
+            report += "\(window.title) · abas no grupo: \(window.tabbedWindows?.count ?? 1)\n"
         }
         if let main = NSApp.mainMenu { report += "== menus\n"; menuLines(main, 0) }
         report += "== menu de ajuda do sistema (com o campo de busca): \(NSApp.helpMenu?.title.isEmpty == false ? NSApp.helpMenu!.title : "nenhum visível")\n"

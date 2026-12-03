@@ -166,7 +166,8 @@ final class SearchModel {
     private var pendingSelection: URL?
     private var watcher: FolderWatcher?
     /// ⌘X only marks; the files move on ⌘V. Valid while the pasteboard still holds that cut.
-    private var cut: (urls: Set<URL>, changeCount: Int)?
+    /// Shared by every window: cut in one, paste in another, and the files move.
+    @MainActor private static var cut: (urls: Set<URL>, changeCount: Int)?
 
     var isTrash: Bool { folder == Trash.home }
     var canGoBack: Bool { !history.isEmpty }
@@ -733,7 +734,7 @@ final class SearchModel {
         let board = NSPasteboard.general
         board.clearContents()
         board.writeObjects(urls as [NSURL])
-        cut = isCut ? (Set(urls), board.changeCount) : nil
+        SearchModel.cut = isCut ? (Set(urls), board.changeCount) : nil
     }
 
     /// ⌘V: copies here, or moves here when the pasteboard holds what was cut.
@@ -743,9 +744,9 @@ final class SearchModel {
         let urls = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         guard !urls.isEmpty else { return }
         var mode = FileOps.Mode.copy
-        if let cut, cut.changeCount == board.changeCount, Set(urls) == cut.urls {
+        if let cut = SearchModel.cut, cut.changeCount == board.changeCount, Set(urls) == cut.urls {
             mode = .move
-            self.cut = nil
+            SearchModel.cut = nil
             board.clearContents()
         }
         performTransfer(mode, urls, to: destination)

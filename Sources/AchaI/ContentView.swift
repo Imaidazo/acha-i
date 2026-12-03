@@ -5,6 +5,10 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Bindable var model: SearchModel
+    /// Where this window opens (nil: the first window of a launch).
+    var start: URL?
+    /// The test script runs once, in the first window only.
+    @MainActor private static var scriptStarted = false
     @State private var volumes = FolderNode.volumes()
     @State private var favorites = FolderNode.favorites()
     @Environment(\.openWindow) private var openWindow
@@ -226,6 +230,15 @@ struct ContentView: View {
         func value(_ flag: String) -> String? {
             args.firstIndex(of: flag).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
         }
+        if let start {
+            model.navigate(to: start, remember: false)
+            return
+        }
+        guard !ContentView.scriptStarted else {
+            selection = volumes.first
+            return
+        }
+        ContentView.scriptStarted = true
         switch value("--modo") {
         case "icones": model.viewMode = .icons
         case "colunas": model.viewMode = .columns
@@ -269,6 +282,10 @@ struct ContentView: View {
                 case "colar": model.paste()
                 case "duplicados": model.findDuplicates()
                 case "ajuda": openWindow(id: "ajuda")
+                case "ir-na-frente": Windows.current?.navigate(to: URL(fileURLWithPath: arg))
+                case "colar-na-frente": Windows.current?.paste()
+                case "nova-janela": openWindow(id: "principal", value: WindowStart(folder: model.folder!))
+                case "nova-aba": Windows.requestTab(from: NSApp.mainWindow); openWindow(id: "principal", value: WindowStart(folder: model.folder!))
                 case "imprimir": model.printSelection()
                 case "ajuda-imagem": // draws the help text to <arg>.png, outside any window
                     let renderer = ImageRenderer(content: HelpContent().frame(width: 640))
@@ -647,10 +664,19 @@ struct PreviewColumn: View {
 struct RowMenu: View {
     let model: SearchModel
     let ids: Set<URL>
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let rows = model.selectedRows(ids)
         if !rows.isEmpty {
+            if rows.count == 1, let folder = rows.first, folder.isDirectory {
+                Button("Abrir em nova janela") { openWindow(id: "principal", value: WindowStart(folder: folder.url)) }
+                Button("Abrir em nova aba") {
+                    Windows.requestTab(from: NSApp.keyWindow)
+                    openWindow(id: "principal", value: WindowStart(folder: folder.url))
+                }
+                Divider()
+            }
             if model.isDuplicates {
                 Button("Selecionar as cópias (manter a mais antiga de cada grupo)") { model.selectCopies() }
                 Divider()

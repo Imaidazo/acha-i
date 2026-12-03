@@ -18,6 +18,8 @@
 "A Lixeira já está vazia." = "The Trash is already empty.";
 "Abrir Ajustes" = "Open Settings";
 "Abrir com" = "Open With";
+"Abrir em nova aba" = "Open in New Tab";
+"Abrir em nova janela" = "Open in New Window";
 "Abrir" = "Open";
 "Acha.i" = "Acha.i";
 "Achar arquivos idênticos na pasta aberta (ou entre os resultados da busca) (⌥⇧⌘D)" = "Find identical files in the open folder (or among the search results) (⌥⇧⌘D)";
@@ -95,6 +97,7 @@
 "Ir para a pasta…" = "Go to Folder…";
 "Ir" = "Go";
 "Isso não pode ser desfeito. Vale para a Lixeira de todos os discos." = "This can’t be undone. It applies to the Trash on every disk.";
+"Juntar todas as janelas" = "Merge All Windows";
 "Já existe um item com esse nome aqui." = "An item with that name already exists here.";
 "Já existe “%@” em “%@”." = "“%1$@” already exists in “%2$@”.";
 "Limpando a Lixeira…" = "Emptying the Trash…";
@@ -111,10 +114,13 @@
 "Mostrar barra de caminho" = "Show Path Bar";
 "Mostrar barra de estado" = "Show Status Bar";
 "Mostrar na pasta" = "Show in Enclosing Folder";
+"Mostrar ou ocultar barra de abas" = "Show or Hide Tab Bar";
+"Mostrar todas as abas" = "Show All Tabs";
 "Movendo para a Lixeira…" = "Moving to the Trash…";
 "Movendo…" = "Moving…";
 "Mover %@ cópias para a Lixeira?" = "Move %@ copies to the Trash?";
 "Mover 1 cópia para a Lixeira?" = "Move 1 copy to the Trash?";
+"Mover aba para nova janela" = "Move Tab to New Window";
 "Mover para a Lixeira" = "Move to Trash";
 "Mover para…" = "Move to…";
 "Mover" = "Move";
@@ -125,6 +131,8 @@
 "Nome da pasta, por exemplo Documentos" = "Folder name, for example Documents";
 "Nome" = "Name";
 "Nos outros Macs, ligue Ajustes do Sistema › Geral › Compartilhamento › Compartilhamento de Arquivos. Para um servidor com endereço conhecido, use Ir › Conectar ao servidor (⌘K)." = "On the other Macs, turn on System Settings › General › Sharing › File Sharing. For a server with a known address, use Go › Connect to Server (⌘K).";
+"Nova aba" = "New Tab";
+"Nova janela" = "New Window";
 "Nova pasta" = "New Folder";
 "Não foi possível concluir com %@ itens." = "Couldn’t finish with %@ items.";
 "Não foi possível concluir com “%@”." = "Couldn’t finish with “%@”.";
