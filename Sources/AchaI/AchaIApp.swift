@@ -125,6 +125,8 @@ struct MenuCommands: Commands {
                 .keyboardShortcut("g", modifiers: [.command, .shift])
             Button("Conectar ao servidor…") { model?.sheet = .connectToServer }
                 .keyboardShortcut("k")
+            Button("Rede…") { model?.sheet = .network }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
         }
         CommandGroup(before: .toolbar) {
             Button("Ícones") { model?.viewMode = .icons }.keyboardShortcut("1")
@@ -316,7 +318,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Run straight from `swift run` (no .app bundle) it would start as a background process.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        hideHelpSearch()
         scheduleSnapshotIfAsked()
+    }
+
+    /// macOS puts a search field in the app's help menu; with no Apple Help book it finds
+    /// nothing. Pointing the help menu at an unused, empty menu removes the field. SwiftUI
+    /// rebuilds the menu bar now and then, so it is redone whenever menus change.
+    private let noHelp = NSMenu(title: "")
+    private func hideHelpSearch() {
+        NSApp.helpMenu = noHelp
+        NotificationCenter.default.addObserver(forName: NSMenu.didAddItemNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, NSApp.helpMenu !== self.noHelp else { return }
+                NSApp.helpMenu = self.noHelp
+            }
+        }
     }
 
     /// `--foto <arquivo.png> [--espera <segundos>]`: saves a picture of the app's own window and
@@ -367,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         if let main = NSApp.mainMenu { report += "== menus\n"; menuLines(main, 0) }
+        report += "== menu de ajuda do sistema (com o campo de busca): \(NSApp.helpMenu?.title.isEmpty == false ? NSApp.helpMenu!.title : "nenhum visível")\n"
         try? report.write(toFile: path + ".txt", atomically: true, encoding: .utf8)
     }
 

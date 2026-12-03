@@ -13,6 +13,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
+            ScrollViewReader { treeScroll in
             List(selection: $selection) {
                 // The folders everyone is used to from Finder's sidebar.
                 Section("Favoritos") {
@@ -26,8 +27,18 @@ struct ContentView: View {
                 }
                 Section("Discos") {
                     ForEach(volumes) {
-                        FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop, onEject: model.eject)
+                        FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop, onEject: model.eject,
+                                      expandedSet: $model.treeExpanded)
                     }
+                    if let iCloud = FolderNode.iCloudDrive() {
+                        FolderTreeRow(node: iCloud, onClick: clickedInTree, onDrop: model.drop,
+                                      expandedSet: $model.treeExpanded)
+                    }
+                    // AirDrop is not a folder: it sends what is selected (or dropped on it).
+                    Label("AirDrop", systemImage: "dot.radiowaves.left.and.right")
+                        .contentShape(.rect)
+                        .simultaneousGesture(TapGesture().onEnded { model.airDrop() })
+                        .dropDestination(for: URL.self) { urls, _ in model.airDrop(urls); return true }
                 }
                 Section("Locais") {
                     HStack {
@@ -44,6 +55,16 @@ struct ContentView: View {
                     // Dropping on the Trash sends there.
                     .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: Trash.home) }
                 }
+            }
+            .onChange(of: model.folder) { _, folder in
+                guard let folder else { return }
+                revealInTree(folder)
+                // The rows of freshly opened folders arrive a moment later.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    withAnimation { treeScroll.scrollTo(folder, anchor: .center) }
+                }
+            }
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             // A disk plugged in or ejected (here or anywhere else) updates the tree at once.
@@ -88,10 +109,7 @@ struct ContentView: View {
         .onChange(of: selection) { _, node in
             if let node, node.url != model.folder { model.navigate(to: node.url) }
         }
-        .onChange(of: model.folder) { _, folder in
-            // Opened from the list: the tree no longer shows where we are.
-            if selection?.url != folder { selection = nil }
-        }
+
         .onChange(of: model.includeSystem) { model.run() }
         .toolbar { toolbar }
         .navigationTitle(model.isTrash ? String(localized: "Lixeira") : model.folder.map(displayName) ?? "Acha.i")
@@ -111,9 +129,14 @@ struct ContentView: View {
                 InfoSheet(url: url) { model.sheet = nil; model.navigate(to: $0) } onClose: { model.sheet = nil }
             case .goToFolder:
                 NameSheet(title: String(localized: "Ir para a pasta"), action: String(localized: "Ir"), initial: "",
-                          placeholder: String(localized: "~/Documents ou /Volumes/…")) {
+                          placeholder: String(localized: "Nome da pasta, por exemplo Documentos")) {
                     model.goTo(path: $0)
                 } onCancel: { model.sheet = nil }
+            case .network:
+                NetworkSheet { address in
+                    model.sheet = nil
+                    if let address { _ = model.connect(to: address) }
+                }
             case .connectToServer:
                 NameSheet(title: String(localized: "Conectar ao servidor"), action: String(localized: "Conectar"),
                           initial: "smb://", placeholder: "smb://servidor/pasta") {
@@ -153,6 +176,26 @@ struct ContentView: View {
             .pickerStyle(.segmented)
             .help("Ícones (⌘1), Lista (⌘2) ou Colunas com pré-visualização (⌘3)")
         }
+    }
+
+    /// The tree follows the folder on screen: a favorite or a disk is simply highlighted;
+    /// anything else has the folders above it opened in its disk's tree, and is selected there.
+    private func revealInTree(_ folder: URL) {
+        if let root = (favorites + volumes + [trashNode]).first(where: { $0.url == folder }) {
+            if selection != root { selection = root }
+            return
+        }
+        let volume = (try? folder.resourceValues(forKeys: [.volumeURLKey]))?.volume ?? URL(fileURLWithPath: "/")
+        let iCloud = FolderNode.iCloudDrive()?.url
+        let base = iCloud.map { folder.path.hasPrefix($0.path + "/") } == true ? iCloud! : volume
+        var step = base
+        model.treeExpanded.insert(base)
+        for part in folder.standardizedFileURL.pathComponents.dropFirst(base.standardizedFileURL.pathComponents.count).dropLast() {
+            step.appendPathComponent(part)
+            model.treeExpanded.insert(step)
+        }
+        let node = FolderNode(url: folder)
+        if selection != node { selection = node }
     }
 
     /// Every click in the tree lands here. The tap detector that catches a click on the folder
@@ -226,6 +269,7 @@ struct ContentView: View {
                 case "colar": model.paste()
                 case "duplicados": model.findDuplicates()
                 case "ajuda": openWindow(id: "ajuda")
+                case "imprimir": model.printSelection()
                 case "ajuda-imagem": // draws the help text to <arg>.png, outside any window
                     let renderer = ImageRenderer(content: HelpContent().frame(width: 640))
                     renderer.scale = 1
@@ -233,7 +277,7 @@ struct ContentView: View {
                        let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
                         try? png.write(to: URL(fileURLWithPath: arg))
                     }
-                case "ir-para": model.sheet = .goToFolder; _ = model.goTo(path: arg)
+                case "ir-para": model.sheet = .goToFolder; if let e = model.goTo(path: arg) { print("ir-para:", e) }
                 case "barras": model.showPathBar.toggle(); model.showStatusBar.toggle()
                 case "ejetar": if let v = volumes.first(where: { $0.name == arg }) { model.eject(v.url, name: v.name) }
                 case "clicar": TestClicks.click(rowNamed: arg, in: model)  // a real mouse click on that row
@@ -264,18 +308,30 @@ struct FolderTreeRow: View {
     var onClick: ((FolderNode) -> Void)?
     var onDrop: (([URL], URL) -> Bool)?
     var onEject: ((URL, String) -> Void)?
-    @State private var expanded = false
+    /// When given, which folders are open is kept outside (the main tree follows the folder on
+    /// screen); otherwise each row remembers it by itself (the "Copiar para" picker).
+    var expandedSet: Binding<Set<URL>>?
+    @State private var localExpanded = false
+
+    private var isExpanded: Binding<Bool> {
+        guard let set = expandedSet else { return $localExpanded }
+        let url = node.url
+        return Binding(
+            get: { set.wrappedValue.contains(url) },
+            set: { open in if open { set.wrappedValue.insert(url) } else { set.wrappedValue.remove(url) } })
+    }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: isExpanded) {
             if let children = node.children {
-                ForEach(children) { FolderTreeRow(node: $0, onClick: onClick, onDrop: onDrop) }
+                ForEach(children) { FolderTreeRow(node: $0, onClick: onClick, onDrop: onDrop, expandedSet: expandedSet) }
             } else {
                 ProgressView().controlSize(.small)
             }
         } label: {
             HStack {
-                Label(node.name, systemImage: node.isVolume ? (node.isEjectable ? "externaldrive" : "internaldrive") : "folder")
+                Label(node.name, systemImage: node.symbol
+                      ?? (node.isVolume ? (node.isEjectable ? "externaldrive" : "internaldrive") : "folder"))
                     .contentShape(.rect)
                     .simultaneousGesture(TapGesture().onEnded { onClick?(node) })
                     .dropDestination(for: URL.self) { urls, _ in onDrop?(urls, node.url) ?? false }
@@ -294,8 +350,8 @@ struct FolderTreeRow: View {
             }
             .tag(node)
         }
-        .onChange(of: expanded) { _, open in
-            if open { Task { await node.loadChildren() } }
+        .task(id: isExpanded.wrappedValue) {
+            if isExpanded.wrappedValue { await node.loadChildren() }
         }
     }
 }

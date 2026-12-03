@@ -76,6 +76,14 @@ final class FolderNode: Identifiable, Hashable {
             .map(\.0)
     }
 
+    /// iCloud Drive's folder on this Mac, when iCloud Drive is turned on.
+    static func iCloudDrive() -> FolderNode? {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return FolderNode(url: url, name: "iCloud Drive", symbol: "icloud")
+    }
+
     /// Finder's usual favorites, with the names macOS shows in the Mac's language.
     static func favorites() -> [FolderNode] {
         let fm = FileManager.default

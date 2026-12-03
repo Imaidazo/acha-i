@@ -66,6 +66,7 @@ enum Sheet: Identifiable {
     case createFolder(URL)
     case goToFolder
     case connectToServer
+    case network
 
     var id: String {
         switch self {
@@ -74,6 +75,7 @@ enum Sheet: Identifiable {
         case .createFolder(let url): "create-\(url.path)"
         case .goToFolder: "goto"
         case .connectToServer: "connect"
+        case .network: "network"
         }
     }
 }
@@ -129,6 +131,9 @@ final class SearchModel {
     /// Ir › Pastas recentes, newest first.
     private(set) var recentFolders: [URL] =
         (UserDefaults.standard.stringArray(forKey: "pastasRecentes") ?? []).map { URL(fileURLWithPath: $0) }
+
+    /// Folders opened in the sidebar tree (it follows the folder on screen).
+    var treeExpanded: Set<URL> = []
 
     /// The item whose name is being edited in place (Enter, as in Finder).
     var editingURL: URL?
@@ -230,18 +235,77 @@ final class SearchModel {
         UserDefaults.standard.set(recentFolders.map(\.path), forKey: "pastasRecentes")
     }
 
-    /// Ir › Ir para a pasta…: a typed path ("~" allowed). A file is shown inside its folder.
-    /// Returns an error message to show, or nil when done.
+    /// Ir › Ir para a pasta…: just the folder's name is enough ("Documentos", "fotos 2025");
+    /// a path ("~/…", "/Volumes/…") works too. Finder's places and the disks are matched by the
+    /// name people see; any other name is looked for in the home folder and on the other disks.
+    /// Returns an error message to show, or nil when the sheet can close.
     func goTo(path typed: String) -> String? {
-        let path = (typed.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
-        var isDirectory: ObjCBool = false
-        guard !path.isEmpty, FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
-            return String(localized: "Essa pasta não existe.")
+        let text = typed.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return String(localized: "Digite o nome de uma pasta.") }
+        if text.contains("/") || text.hasPrefix("~") {
+            let path = (text as NSString).expandingTildeInPath
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
+                return String(localized: "Essa pasta não existe.")
+            }
+            sheet = nil
+            let url = URL(fileURLWithPath: path)
+            if isDirectory.boolValue && PathBar.isFolder(url) { navigate(to: url) } else { revealInFolder(url) }
+            return nil
+        }
+        let places = (FolderNode.favorites() + FolderNode.volumes()).map { ($0.name, $0.url) }
+            + GoPlace.all.map { ($0.name, $0.url) }
+        if let place = places.first(where: { AchaiCore.Pattern.sameName($0.0, text) }) {
+            sheet = nil
+            navigate(to: place.1)
+            return nil
         }
         sheet = nil
-        let url = URL(fileURLWithPath: path)
-        if isDirectory.boolValue && PathBar.isFolder(url) { navigate(to: url) } else { revealInFolder(url) }
+        findFolder(named: text)
         return nil
+    }
+
+    /// Looks for folders called `name` (case and accents ignored): one found opens it; several
+    /// are listed to choose from; none is said so.
+    private func findFolder(named name: String) {
+        cancelRunning()
+        generation += 1
+        let gen = generation
+        let back = folder
+        rows = []
+        selection = []
+        searching = true
+        isSearchResult = true
+        lastPattern = name
+        progressText = String(localized: "Procurando a pasta “\(name)”…")
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let roots = [home] + FolderNode.volumes().map(\.url).filter { $0.path != "/" }
+        let options = ScanOptions(includeSystem: includeSystem)
+        task = Task.detached(priority: .userInitiated) { [weak self] in
+            var found: [Row] = []
+            for root in roots where !Task.isCancelled {
+                Scanner.scan(root: root, pattern: AchaiCore.Pattern(name) ?? AchaiCore.Pattern("*")!, options: options) {
+                    if $0.isDirectory, AchaiCore.Pattern.sameName($0.name, name) { found.append(Row($0)) }
+                }
+            }
+            await self?.finishFindFolder(found, name: name, back: back, gen: gen)
+        }
+    }
+
+    private func finishFindFolder(_ found: [Row], name: String, back: URL?, gen: Int) {
+        guard gen == generation else { return }
+        searching = false
+        progressText = nil
+        task = nil
+        switch found.count {
+        case 0:
+            Dialogs.inform(String(localized: "Nenhuma pasta chamada “\(name)” foi encontrada."))
+            if let back { navigate(to: back, remember: false) }
+        case 1:
+            navigate(to: found[0].url)
+        default:
+            rows = found.sorted(using: sortOrder)
+        }
     }
 
     /// Ir › Conectar ao servidor…: mounts smb://, afp://, nfs://… and opens it. macOS asks for
@@ -270,24 +334,9 @@ final class SearchModel {
 
     // MARK: Print and share
 
-    /// Arquivo › Imprimir: asks each file's own app to print it, as Finder does (the app shows
-    /// its print window). Folders are skipped.
+    /// Arquivo › Imprimir (see Printing). Folders are skipped.
     func printSelection() {
-        let files = selectedRows().filter { !$0.isDirectory }.map(\.url)
-        let byApp = Dictionary(grouping: files) { NSWorkspace.shared.urlForApplication(toOpen: $0) }
-        for (app, urls) in byApp {
-            guard let app else { continue }
-            let list = NSAppleEventDescriptor.list()
-            for (i, url) in urls.enumerated() { list.insert(NSAppleEventDescriptor(fileURL: url), at: i + 1) }
-            let event = NSAppleEventDescriptor(
-                eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEPrintDocuments),
-                targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
-                transactionID: AETransactionID(kAnyTransactionID))
-            event.setParam(list, forKeyword: keyDirectObject)
-            let config = NSWorkspace.OpenConfiguration()
-            config.appleEvent = event
-            NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: config)
-        }
+        Printing.print(selectedRows().filter { !$0.isDirectory }.map(\.url))
     }
 
     func goBack() {
@@ -438,6 +487,19 @@ final class SearchModel {
             for (item, _) in outcome.done { TrashLog.standard.forget(item) }
             await self?.finishOperation(outcome, removing: true)
         }
+    }
+
+    // MARK: AirDrop
+
+    /// AirDrop in the sidebar: sends the given items (or the selection) through the AirDrop
+    /// window, which lists the devices nearby.
+    func airDrop(_ urls: [URL]? = nil) {
+        let items = urls ?? selectedRows().map(\.url)
+        guard !items.isEmpty else {
+            Dialogs.inform(String(localized: "Selecione os arquivos e clique em AirDrop, ou arraste-os até o AirDrop."))
+            return
+        }
+        NSSharingService(named: .sendViaAirDrop)?.perform(withItems: items)
     }
 
     // MARK: Disks

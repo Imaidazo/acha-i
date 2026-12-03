@@ -62,6 +62,13 @@ import Testing
         #expect(!p.matches("c.txt"))
     }
 
+    @Test func sameNameIgnoresCaseAccentsAndSpaces() {
+        #expect(Pattern.sameName("documentos", "Documentos"))
+        #expect(Pattern.sameName("musica ", "Música"))
+        #expect(Pattern.sameName("Mu\u{0301}sica", "música"))
+        #expect(!Pattern.sameName("Documento", "Documentos"))
+    }
+
     @Test func emptyIsNoSearch() {
         #expect(Pattern("") == nil)
         #expect(Pattern("  ; ;") == nil)

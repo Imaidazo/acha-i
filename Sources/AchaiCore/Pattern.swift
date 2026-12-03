@@ -28,6 +28,12 @@ public struct Pattern: Sendable, Equatable {
         self.globs = globs
     }
 
+    /// The same name for a person: case and accents ignored ("documentos" = "Documentos",
+    /// "musica" = "Música").
+    public static func sameName(_ a: String, _ b: String) -> Bool {
+        fold(a.trimmingCharacters(in: .whitespaces)) == fold(b.trimmingCharacters(in: .whitespaces))
+    }
+
     public func matches(_ name: String) -> Bool {
         let folded = Array(Pattern.fold(name))
         return globs.contains { Pattern.glob($0, folded) }

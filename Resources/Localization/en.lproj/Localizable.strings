@@ -21,6 +21,7 @@
 "Abrir" = "Open";
 "Acha.i" = "Acha.i";
 "Achar arquivos idênticos na pasta aberta (ou entre os resultados da busca) (⌥⇧⌘D)" = "Find identical files in the open folder (or among the search results) (⌥⇧⌘D)";
+"AirDrop" = "AirDrop";
 "AirDrop…" = "AirDrop…";
 "Ajuda do Acha.i" = "Acha.i Help";
 "Apagar de vez o item que está na Lixeira?" = "Permanently delete the item in the Trash?";
@@ -47,6 +48,7 @@
 "Comprimir %@ itens" = "Compress %@ items";
 "Comprimir “%@”" = "Compress “%@”";
 "Comprimir" = "Compress";
+"Computador" = "Computer";
 "Conectando a %@…" = "Connecting to %@…";
 "Conectar ao servidor" = "Connect to Server";
 "Conectar ao servidor…" = "Connect to Server…";
@@ -62,6 +64,7 @@
 "Código e novidades no GitHub" = "Source code and news on GitHub";
 "Data de modificação" = "Date Modified";
 "Devolver" = "Put Back";
+"Digite o nome de uma pasta." = "Type the name of a folder.";
 "Dimensões" = "Dimensions";
 "Diminuir ícones" = "Smaller Icons";
 "Discos e servidores" = "Disks and servers";
@@ -117,7 +120,11 @@
 "Mover" = "Move";
 "Navegar" = "Browsing";
 "Nenhum arquivo duplicado · comparou %@ arquivos em %@ s" = "No duplicate files · compared %1$@ files in %2$@ s";
+"Nenhum computador compartilhando pastas foi encontrado." = "No computer sharing folders was found.";
+"Nenhuma pasta chamada “%@” foi encontrada." = "No folder named “%@” was found.";
+"Nome da pasta, por exemplo Documentos" = "Folder name, for example Documents";
 "Nome" = "Name";
+"Nos outros Macs, ligue Ajustes do Sistema › Geral › Compartilhamento › Compartilhamento de Arquivos. Para um servidor com endereço conhecido, use Ir › Conectar ao servidor (⌘K)." = "On the other Macs, turn on System Settings › General › Sharing › File Sharing. For a server with a known address, use Go › Connect to Server (⌘K).";
 "Nova pasta" = "New Folder";
 "Não foi possível concluir com %@ itens." = "Couldn’t finish with %@ items.";
 "Não foi possível concluir com “%@”." = "Couldn’t finish with “%@”.";
@@ -133,9 +140,11 @@
 "Oculto" = "Hidden";
 "Onde" = "Where";
 "Ordenar por" = "Sort By";
+"Os arquivos foram abertos nos apps deles. Use ⌘P lá para imprimir." = "The files were opened in their apps. Use ⌘P there to print.";
 "Para procurar em tudo, o Acha.i precisa do Acesso Total ao Disco: Ajustes do Sistema › Privacidade e Segurança › Acesso Total ao Disco › + › Acha.i. Sem ela, o macOS esconde pastas como Documentos, Mesa e discos externos." = "To search everywhere, Acha.i needs Full Disk Access: System Settings › Privacy & Security › Full Disk Access › + › Acha.i. Without it, macOS hides folders such as Documents, Desktop and external disks.";
 "Parar" = "Stop";
 "Pasta acima" = "Enclosing Folder";
+"Pasta pessoal" = "Home";
 "Pasta" = "Folder";
 "Pastas recentes" = "Recent Folders";
 "Permissão" = "Permission";
@@ -143,6 +152,8 @@
 "Privacidade" = "Privacy";
 "Procura também em pastas ocultas, do sistema, dentro de apps e de programação" = "Also searches hidden, system, app-bundle and developer folders";
 "Procurando %@… %lld encontrados" = "Searching %1$@… %2$lld found";
+"Procurando a pasta “%@”…" = "Looking for the folder “%@”…";
+"Procurando computadores na rede…" = "Looking for computers on the network…";
 "Procurar duplicados" = "Find Duplicates";
 "Procurar" = "Searching";
 "Proprietário" = "Owner";
@@ -150,12 +161,15 @@
 "Pular" = "Skip";
 "Páginas" = "Pages";
 "Recortar" = "Cut";
+"Rede" = "Network";
+"Rede…" = "Network…";
 "Remover todos os duplicados" = "Remove All Duplicates";
 "Renomear" = "Rename";
 "Renomear: Enter, ou um clique no item que já estava selecionado. Copiar, recortar e colar: ⌘C, ⌘X, ⌘V; recortar só move o arquivo no momento de colar. Arrastar e soltar: no mesmo disco move, para outro disco copia, e com ⌥ sempre copia. A barra de espaço mostra a prévia do item." = "Rename: Return, or a click on the item that was already selected. Copy, cut and paste: ⌘C, ⌘X, ⌘V; cut only moves the file when you paste. Drag and drop: same disk moves, another disk copies, and ⌥ always copies. The space bar shows a preview of the item.";
 "Se algum app estiver usando um arquivo desse disco, feche-o e tente de novo." = "If an app is using a file on this disk, quit it and try again.";
 "Selecionar as cópias (manter a mais antiga de cada grupo)" = "Select the copies (keep the oldest of each group)";
 "Selecionar tudo" = "Select All";
+"Selecione os arquivos e clique em AirDrop, ou arraste-os até o AirDrop." = "Select the files and click AirDrop, or drag them onto AirDrop.";
 "Selecione um item para ver a prévia" = "Select an item to preview it";
 "Selecione um ou mais itens para compartilhar" = "Select one or more items to share";
 "Sim" = "Yes";
@@ -195,10 +209,8 @@
 "todos os PDFs" = "every PDF";
 "uma palavra solta acha todo nome que a contém" = "a plain word finds every name that contains it";
 "vários padrões de uma vez, separados por ponto e vírgula" = "several patterns at once, separated by semicolons";
-"~/Documents ou /Volumes/…" = "~/Documents or /Volumes/…";
 "Ícones (⌘1), Lista (⌘2) ou Colunas com pré-visualização (⌘3)" = "Icons (⌘1), List (⌘2) or Columns with preview (⌘3)";
 "Ícones" = "Icons";
 "Último acesso" = "Last opened";
 "é o mesmo arquivo no disco (link)" = "is the same file on disk (link)";
-"Computador" = "Computer";
-"Pasta pessoal" = "Home";
+"“%@” foi aberto no app dele. Use ⌘P lá para imprimir." = "“%@” was opened in its app. Use ⌘P there to print.";

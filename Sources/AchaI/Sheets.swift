@@ -1,5 +1,6 @@
 import AchaiCore
 import AppKit
+import Network
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -277,5 +278,70 @@ struct InfoSheet: View {
             total += Int64((try? item.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
         }
         return String(localized: "\(ByteCountFormatter.string(fromByteCount: total, countStyle: .file)) em disco · \(count.formatted()) itens")
+    }
+}
+
+// MARK: Network (Ir › Rede)
+
+/// Computers on the local network that share folders (SMB or AFP), found the way Finder finds
+/// them (Bonjour). Picking one connects to it.
+struct NetworkSheet: View {
+    let onDone: (String?) -> Void
+    @State private var computers: [String] = []
+    @State private var browsers: [NWBrowser] = []
+    @State private var searching = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Rede").font(.headline)
+            if computers.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if searching {
+                        HStack { ProgressView().controlSize(.small); Text("Procurando computadores na rede…") }
+                    } else {
+                        Text("Nenhum computador compartilhando pastas foi encontrado.")
+                        Text("Nos outros Macs, ligue Ajustes do Sistema › Geral › Compartilhamento › Compartilhamento de Arquivos. Para um servidor com endereço conhecido, use Ir › Conectar ao servidor (⌘K).")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 160, alignment: .topLeading)
+            } else {
+                List(computers, id: \.self) { name in
+                    Button {
+                        onDone("smb://" + (name.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? name) + "._smb._tcp.local")
+                    } label: {
+                        Label(name, systemImage: "desktopcomputer")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(minHeight: 200)
+            }
+            HStack {
+                Spacer()
+                Button("Fechar") { onDone(nil) }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 460)
+        .onAppear(perform: browse)
+        .onDisappear { browsers.forEach { $0.cancel() } }
+    }
+
+    private func browse() {
+        for type in ["_smb._tcp", "_afpovertcp._tcp"] {
+            let browser = NWBrowser(for: .bonjour(type: type, domain: nil), using: .tcp)
+            browser.browseResultsChangedHandler = { results, _ in
+                let names = results.compactMap { result -> String? in
+                    if case let .service(name, _, _, _) = result.endpoint { return name }
+                    return nil
+                }
+                DispatchQueue.main.async {
+                    computers = Array(Set(computers + names)).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+                }
+            }
+            browser.start(queue: .main)
+            browsers.append(browser)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { searching = false }
     }
 }

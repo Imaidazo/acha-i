@@ -50,6 +50,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- Ir › Rede lists computers that share folders (asked once by macOS). -->
+  <key>NSLocalNetworkUsageDescription</key><string>Para mostrar os computadores da rede que compartilham pastas (Ir › Rede).</string>
+  <key>NSBonjourServices</key><array><string>_smb._tcp</string><string>_afpovertcp._tcp</string></array>
   <!-- English is the fallback for Macs in any other language. -->
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>pt-BR</string></array>
