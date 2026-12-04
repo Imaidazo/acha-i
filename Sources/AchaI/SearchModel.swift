@@ -613,19 +613,40 @@ final class SearchModel {
             for attempt in 1...max(attempts, 1) {
                 do {
                     try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
-                    // A disk image (.dmg) is only unmounted by that call; Finder also releases
-                    // the image itself, so it does not stay attached until the next restart.
-                    if let image { SearchModel.run("/usr/bin/hdiutil", ["detach", image, "-quiet"]) }
                     failure = nil
                     break
                 } catch {
+                    // -35 ("no such volume"): an earlier request is already taking the disk out.
+                    if (error as NSError).code == -35 || !SearchModel.isMounted(volume) {
+                        failure = nil
+                        break
+                    }
                     failure = error.localizedDescription
                     if attempt < attempts { try? await Task.sleep(for: .seconds(1)) }
                 }
             }
+            // macOS can finish an eject a moment after refusing it: only a disk that is still
+            // there counts as a failure.
+            if failure != nil {
+                for _ in 0..<6 where SearchModel.isMounted(volume) {
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                if !SearchModel.isMounted(volume) { failure = nil }
+            }
+            // A disk image (.dmg) is only unmounted by the eject; Finder also releases the image
+            // itself, so it does not stay attached until the next restart.
+            if failure == nil, let image {
+                SearchModel.run("/usr/bin/hdiutil", ["detach", image, "-quiet"])
+            }
             if failure != nil { holders = DiskHolder.using(volume) }
             await self?.finishEject(name: name, failure: failure, volume: volume, holders: holders)
         }
+    }
+
+    nonisolated static func isMounted(_ volume: URL) -> Bool {
+        let path = volume.standardizedFileURL.path
+        let mounted = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil) ?? []
+        return mounted.contains { $0.standardizedFileURL.path == path }
     }
 
     /// The device of the disk image mounted at `volume` (nil when it is a real disk).
@@ -659,7 +680,10 @@ final class SearchModel {
 
     private func finishEject(name: String, failure: String?, volume: URL? = nil, holders: [DiskHolder] = []) {
         busy = nil
-        guard let failure else { return }
+        guard let failure else {
+            if Dialogs.autoConfirm { print("ejetado:", name) }
+            return
+        }
         // In use: show who, and offer to close them and eject.
         if let volume, !holders.isEmpty {
             sheet = .diskBusy(volume, name, holders, refused: false)

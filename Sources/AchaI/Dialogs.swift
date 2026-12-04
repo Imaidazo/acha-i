@@ -79,6 +79,7 @@ enum Dialogs {
     }
 
     static func ejectFailed(name: String, reason: String) {
+        if autoConfirm { print("aviso: ejetar falhou:", reason); return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Não foi possível ejetar “\(name)”.")
