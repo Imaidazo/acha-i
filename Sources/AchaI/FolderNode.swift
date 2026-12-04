@@ -84,8 +84,13 @@ final class FolderNode: Identifiable, Hashable {
         return FolderNode(url: url, name: "iCloud Drive", symbol: "icloud")
     }
 
-    /// Finder's usual favorites, with the names macOS shows in the Mac's language.
-    static func favorites() -> [FolderNode] {
+    /// Settings key for a favorite ("barra.Downloads"…): the folder's name on disk, which does
+    /// not change with the Mac's language.
+    static func sidebarID(_ url: URL) -> String { url.lastPathComponent }
+
+    /// Finder's usual favorites, with the names macOS shows in the Mac's language. Those turned
+    /// off in Ajustes › Barra lateral are left out, unless `ignoringSettings`.
+    static func favorites(ignoringSettings: Bool = false) -> [FolderNode] {
         let fm = FileManager.default
         let places: [(URL, String)] = [
             (fm.urls(for: .downloadsDirectory, in: .userDomainMask)[0], "arrow.down.circle"),
@@ -98,6 +103,7 @@ final class FolderNode: Identifiable, Hashable {
         ]
         return places
             .filter { fm.fileExists(atPath: $0.0.path) }
+            .filter { ignoringSettings || Pref.bool(Pref.sidebar(sidebarID($0.0)), default: true) }
             .map { FolderNode(url: $0.0, name: fm.displayName(atPath: $0.0.path), symbol: $0.1) }
     }
 }

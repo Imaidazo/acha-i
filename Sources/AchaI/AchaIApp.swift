@@ -17,6 +17,10 @@ struct AchaIApp: App {
             ToolbarCommands()   // Visualizar › Ocultar barra de ferramentas
         }
 
+        Settings {
+            SettingsView()
+        }
+
         Window(String(localized: "Ajuda do Acha.i"), id: "ajuda") {
             HelpView()
         }

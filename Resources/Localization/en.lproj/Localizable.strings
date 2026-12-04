@@ -33,8 +33,10 @@
 "Apagar manda para a Lixeira. Na Lixeira do Acha.i, Devolver põe o item de volta no lugar de onde saiu, e Limpar apaga tudo de vez, sempre perguntando antes." = "Deleting moves to the Trash. In Acha.i’s Trash, Put Back returns the item to where it came from, and Empty deletes everything for good, always asking first.";
 "Aplicar aos demais" = "Apply to all";
 "Aumentar ícones" = "Bigger Icons";
+"Avançado" = "Advanced";
 "Avançar para onde você estava antes de voltar (⌘])" = "Go forward to where you were before going back (⌘])";
 "Avançar" = "Forward";
+"Barra lateral" = "Sidebar";
 "Bloqueado" = "Locked";
 "Buscar" = "Find";
 "Caminho" = "Path";
@@ -70,7 +72,10 @@
 "Digite o nome de uma pasta." = "Type the name of a folder.";
 "Dimensões" = "Dimensions";
 "Diminuir ícones" = "Smaller Icons";
+"Disco de inicialização" = "Startup disk";
+"Discos e locais" = "Disks and locations";
 "Discos e servidores" = "Disks and servers";
+"Discos externos" = "External disks";
 "Discos" = "Disks";
 "Duplicados (⌥⇧⌘D) acha arquivos de conteúdo idêntico na pasta aberta ou entre os resultados de uma busca. Remover todos os duplicados mantém o arquivo mais antigo de cada grupo e compara cada cópia byte a byte antes de mandá-la para a Lixeira." = "Duplicates (⌥⇧⌘D) finds files with identical contents in the open folder or among search results. Remove All Duplicates keeps the oldest file of each group and compares each copy byte by byte before moving it to the Trash.";
 "Duplicados" = "Duplicates";
@@ -84,13 +89,18 @@
 "Escolha um disco ou pasta à esquerda" = "Choose a disk or folder on the left";
 "Escolha um disco ou pasta à esquerda, digite um padrão no campo de busca e aperte Enter. A busca inclui todas as subpastas e olha só o nome dos arquivos, nunca o conteúdo." = "Pick a disk or folder on the left, type a pattern in the search field and press Return. The search covers every subfolder and looks only at file names, never at their contents.";
 "Essa pasta não existe." = "That folder doesn’t exist.";
+"Etiquetas" = "Tags";
 "Extensão" = "Extension";
 "Favoritos" = "Favorites";
 "Fechar" = "Close";
 "Fica o arquivo mais antigo de cada um dos %@ grupos. Antes de sair, cada cópia é comparada byte a byte com o arquivo que fica; a que tiver mudado desde a busca não é tocada.\n\nLibera %@ quando a Lixeira for limpa. Até lá, tudo pode voltar pela Lixeira do Acha.i › Devolver." = "The oldest file of each of the %1$@ groups stays. Before it goes, each copy is compared byte by byte with the file that stays; a copy that changed since the search is left alone.\n\nFrees %2$@ when the Trash is emptied. Until then, everything can come back with Acha.i’s Trash › Put Back.";
+"Geral" = "General";
 "Gerenciador de arquivos com a busca do MS-DOS." = "A file manager with MS-DOS-style search.";
 "Grupo" = "Group";
+"Guarda os arquivos copiados ou recortados, no Acha.i ou em outros apps, para colar de novo depois. Guarda só o caminho dos arquivos, nunca o conteúdo." = "Keeps the files you copy or cut, in Acha.i or in other apps, to paste them again later. Only the file paths are kept, never their contents.";
+"Guardar o histórico da área de transferência" = "Keep clipboard history";
 "Imprimir…" = "Print…";
+"Incluir arquivos do sistema nas buscas" = "Include system files in searches";
 "Incluir arquivos do sistema" = "Include system files";
 "Informações" = "Get Info";
 "Ir para a pasta que contém esta (⌘↑)" = "Go to the enclosing folder (⌘↑)";
@@ -98,6 +108,7 @@
 "Ir para a pasta…" = "Go to Folder…";
 "Ir" = "Go";
 "Isso não pode ser desfeito. Vale para a Lixeira de todos os discos." = "This can’t be undone. It applies to the Trash on every disk.";
+"Itens no histórico: %lld" = "Items in history: %lld";
 "Juntar todas as janelas" = "Merge All Windows";
 "Já existe um item com esse nome aqui." = "An item with that name already exists here.";
 "Já existe “%@” em “%@”." = "“%1$@” already exists in “%2$@”.";
@@ -110,6 +121,7 @@
 "Locais" = "Locations";
 "Maiúsculas e acentos não fazem diferença. Pastas ocultas, do sistema e de programação ficam de fora, a menos que a caixa Incluir arquivos do sistema, no rodapé, esteja marcada." = "Case and accents don’t matter. Hidden, system and developer folders are skipped unless Include system files, at the bottom, is checked.";
 "Manda para a Lixeira todas as cópias, mantendo o arquivo mais antigo de cada grupo" = "Moves every copy to the Trash, keeping the oldest file of each group";
+"Manter as pastas no topo ao ordenar por nome" = "Keep folders on top when sorting by name";
 "Manter os dois" = "Keep Both";
 "Modificado" = "Modified";
 "Mostrar barra de caminho" = "Show Path Bar";
@@ -117,6 +129,7 @@
 "Mostrar na pasta" = "Show in Enclosing Folder";
 "Mostrar ou ocultar barra de abas" = "Show or Hide Tab Bar";
 "Mostrar todas as abas" = "Show All Tabs";
+"Mostrar todas as extensões de arquivo" = "Show all filename extensions";
 "Movendo para a Lixeira…" = "Moving to the Trash…";
 "Movendo…" = "Moving…";
 "Mover %@ cópias para a Lixeira?" = "Move %@ copies to the Trash?";
@@ -135,6 +148,7 @@
 "Nova aba" = "New Tab";
 "Nova janela" = "New Window";
 "Nova pasta" = "New Folder";
+"Novas janelas abrem em:" = "New windows open in:";
 "Não foi possível concluir com %@ itens." = "Couldn’t finish with %@ items.";
 "Não foi possível concluir com “%@”." = "Couldn’t finish with “%@”.";
 "Não foi possível ejetar “%@”." = "Couldn’t eject “%@”.";
@@ -188,8 +202,10 @@
 "Tipo" = "Kind";
 "Todos" = "Everyone";
 "Trabalhar com arquivos" = "Working with files";
+"Vale para as janelas que forem abertas daqui em diante." = "Applies to windows opened from now on.";
 "Versão" = "Version";
 "Visualizar oferece ícones (⌘1), lista (⌘2) e colunas (⌘3). Nas colunas, cada pasta escolhida abre a seguinte, e um arquivo mostra a prévia." = "View offers icons (⌘1), list (⌘2) and columns (⌘3). In columns, each folder you pick opens the next one, and a file shows its preview.";
+"Visualização padrão:" = "Default view:";
 "Visualização" = "View";
 "Você" = "You";
 "Voltar à pasta anterior (⌘[)" = "Back to the previous folder (⌘[)";
@@ -220,6 +236,7 @@
 "vários padrões de uma vez, separados por ponto e vírgula" = "several patterns at once, separated by semicolons";
 "Ícones (⌘1), Lista (⌘2) ou Colunas com pré-visualização (⌘3)" = "Icons (⌘1), List (⌘2) or Columns with preview (⌘3)";
 "Ícones" = "Icons";
+"Última pasta aberta" = "Last folder opened";
 "Último acesso" = "Last opened";
 "é o mesmo arquivo no disco (link)" = "is the same file on disk (link)";
 "“%@” foi aberto no app dele. Use ⌘P lá para imprimir." = "“%@” was opened in its app. Use ⌘P there to print.";

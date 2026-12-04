@@ -12,6 +12,11 @@ struct ContentView: View {
     @State private var volumes = FolderNode.volumes()
     @State private var favorites = FolderNode.favorites()
     @Environment(\.openWindow) private var openWindow
+    // Ajustes › Barra lateral.
+    @AppStorage(Pref.sidebar("externos")) private var showExternal = true
+    @AppStorage(Pref.sidebar("icloud")) private var showICloud = true
+    @AppStorage(Pref.sidebar("airdrop")) private var showAirDrop = true
+    @AppStorage(Pref.sidebar("lixeira")) private var showTrash = true
     @State private var selection: FolderNode?
     private let trashNode = FolderNode(url: Trash.home, name: String(localized: "Lixeira"))
 
@@ -30,20 +35,23 @@ struct ContentView: View {
                     }
                 }
                 Section("Discos") {
-                    ForEach(volumes) {
+                    ForEach(volumes.filter { !$0.isEjectable || showExternal }) {
                         FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop, onEject: model.eject,
                                       expandedSet: $model.treeExpanded)
                     }
-                    if let iCloud = FolderNode.iCloudDrive() {
+                    if showICloud, let iCloud = FolderNode.iCloudDrive() {
                         FolderTreeRow(node: iCloud, onClick: clickedInTree, onDrop: model.drop,
                                       expandedSet: $model.treeExpanded)
                     }
                     // AirDrop is not a folder: it sends what is selected (or dropped on it).
+                    if showAirDrop {
                     Label("AirDrop", systemImage: "dot.radiowaves.left.and.right")
                         .contentShape(.rect)
                         .simultaneousGesture(TapGesture().onEnded { model.airDrop() })
                         .dropDestination(for: URL.self) { urls, _ in model.airDrop(urls); return true }
+                    }
                 }
+                if showTrash {
                 Section("Locais") {
                     HStack {
                         Label("Lixeira", systemImage: "trash")
@@ -59,6 +67,7 @@ struct ContentView: View {
                     // Dropping on the Trash sends there.
                     .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: Trash.home) }
                 }
+                }
             }
             .onChange(of: model.folder) { _, folder in
                 guard let folder else { return }
@@ -72,6 +81,10 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             // A disk plugged in or ejected (here or anywhere else) updates the tree at once.
+            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+                let fresh = FolderNode.favorites()
+                if fresh.map(\.url) != favorites.map(\.url) { favorites = fresh }
+            }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
                 volumes = FolderNode.volumes()
             }
@@ -235,7 +248,7 @@ struct ContentView: View {
             return
         }
         guard !ContentView.scriptStarted else {
-            selection = volumes.first
+            model.navigate(to: model.newWindowFolder, remember: false)
             return
         }
         ContentView.scriptStarted = true
@@ -245,7 +258,7 @@ struct ContentView: View {
         default: break
         }
         guard let path = value("--pasta") else {
-            selection = volumes.first
+            model.navigate(to: model.newWindowFolder, remember: false)
             return
         }
         model.navigate(to: URL(fileURLWithPath: path, isDirectory: true), remember: false)
@@ -282,6 +295,17 @@ struct ContentView: View {
                 case "colar": model.paste()
                 case "duplicados": model.findDuplicates()
                 case "ajuda": openWindow(id: "ajuda")
+                case "ajustes": NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                case "ajustes-imagem": // draws each settings tab to <arg>/<tab>.png
+                    let tabs: [(String, AnyView)] = [("geral", AnyView(GeneralSettings())), ("barra", AnyView(SidebarSettings())),
+                                                     ("avancado", AnyView(AdvancedSettings()))]
+                    for (name, view) in tabs {
+                        let renderer = ImageRenderer(content: view.frame(width: 520).background(Color.white))
+                        if let tiff = renderer.nsImage?.tiffRepresentation,
+                           let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                            try? png.write(to: URL(fileURLWithPath: arg + "/" + name + ".png"))
+                        }
+                    }
                 case "ir-na-frente": Windows.current?.navigate(to: URL(fileURLWithPath: arg))
                 case "colar-na-frente": Windows.current?.paste()
                 case "dock": // dock:<item> — runs an item of the Dock menu, as a right-click on the icon would
@@ -461,7 +485,7 @@ struct NameText: View {
         if model.editingURL == row.url {
             InlineNameField(name: row.name) { model.finishRename(row.url, to: $0) }
         } else {
-            Text(verbatim: row.name).lineLimit(lines)
+            Text(verbatim: shownName(row.url)).lineLimit(lines)
         }
     }
 }

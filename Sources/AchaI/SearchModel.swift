@@ -100,6 +100,18 @@ enum Trash {
     }
 }
 
+/// Sorts as asked; with Ajustes › "pastas no topo", folders come first when sorting by name.
+func sorted(_ rows: [Row], _ order: [KeyPathComparator<Row>]) -> [Row] {
+    let byOrder = rows.sorted(using: order)
+    guard Pref.bool(Pref.foldersFirst, default: false), order.first?.keyPath == \Row.name else { return byOrder }
+    return byOrder.filter(\.isDirectory) + byOrder.filter { !$0.isDirectory }
+}
+
+/// The name as shown: with every extension (Ajustes › Avançado), or as Finder shows it.
+func shownName(_ url: URL) -> String {
+    Pref.bool(Pref.showAllExtensions, default: true) ? url.lastPathComponent : FileManager.default.displayName(atPath: url.path)
+}
+
 func isFolder(_ url: URL) -> Bool {
     let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
     return v?.isDirectory == true && v?.isPackage != true
@@ -112,10 +124,10 @@ func isFolder(_ url: URL) -> Bool {
 final class SearchModel {
     var folder: URL?
     var query = ""
-    var includeSystem = false
+    var includeSystem = Pref.bool(Pref.includeSystemByDefault, default: false)
     var sortOrder = [KeyPathComparator(\Row.name, comparator: .localizedStandard)]
     var selection = Set<URL>()
-    var viewMode = ViewMode.list
+    var viewMode = ViewMode(rawValue: Pref.defaults.string(forKey: Pref.defaultView) ?? "") ?? .list
     var sheet: Sheet?
     // View options (Visualizar), remembered between launches.
     var showPathBar = UserDefaults.standard.object(forKey: "mostrarCaminho") as? Bool ?? true {
@@ -305,7 +317,7 @@ final class SearchModel {
         case 1:
             navigate(to: found[0].url)
         default:
-            rows = found.sorted(using: sortOrder)
+            rows = sorted(found, sortOrder)
         }
     }
 
@@ -863,7 +875,13 @@ final class SearchModel {
     }
 
     func resort() {
-        rows.sort(using: sortOrder)
+        rows = sorted(rows, sortOrder)
+    }
+
+    /// Where a new window opens (Ajustes › Geral): a fixed place, or the last folder opened.
+    var newWindowFolder: URL {
+        NewWindowPlace.current.url ?? recentFolders.first(where: { FileManager.default.fileExists(atPath: $0.path) })
+            ?? URL(fileURLWithPath: "/")
     }
 
     // MARK: Listing and live updates
@@ -902,7 +920,7 @@ final class SearchModel {
         // Off the main thread: a protected folder can block on a macOS permission prompt.
         task = Task.detached(priority: .userInitiated) { [weak self] in
             var listed = sources.flatMap { Row.list($0, includeHidden: includeSystem) }
-            listed.sort(using: sortOrder)
+            listed = sorted(listed, sortOrder)
             await self?.show(listed, gen: gen)
         }
     }
@@ -965,7 +983,7 @@ final class SearchModel {
         guard gen == generation else { return }
         rows.append(contentsOf: more)
         // Sorting once at the end keeps the list stable while it is still filling.
-        rows.sort(using: sortOrder)
+        rows = sorted(rows, sortOrder)
         examined = stats.examined
         unreadable = stats.unreadable
         wasStopped = stats.cancelled
