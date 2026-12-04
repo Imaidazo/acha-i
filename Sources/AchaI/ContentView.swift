@@ -174,6 +174,12 @@ struct ContentView: View {
                           placeholder: String(localized: "Nome da pasta, por exemplo Documentos")) {
                     model.goTo(path: $0)
                 } onCancel: { model.sheet = nil }
+            case .diskBusy(let volume, let name, let holders):
+                BusyDiskSheet(volumeName: name, holders: holders) {
+                    model.sheet = nil
+                } onCloseAll: {
+                    model.closeAllAndEject(volume, name: name, holders: holders)
+                }
             case .network:
                 NetworkSheet { address in
                     model.sheet = nil
@@ -386,6 +392,12 @@ struct ContentView: View {
                 case "ir-para": model.sheet = .goToFolder; if let e = model.goTo(path: arg) { print("ir-para:", e) }
                 case "barras": model.showPathBar.toggle(); model.showStatusBar.toggle()
                 case "ejetar": if let v = volumes.first(where: { $0.name == arg }) { model.eject(v.url, name: v.name) }
+                case "ocupantes": // ocupantes:<disco> — prints who uses that disk
+                    if let v = volumes.first(where: { $0.name == arg }) {
+                        print("ocupantes:", DiskHolder.using(v.url).map { "\($0.name) [\($0.isApp ? "app" : $0.isSystem ? "sistema" : "terminal")]" })
+                    }
+                case "fechar-e-ejetar": // answers the in-use window with "Fechar todos e ejetar"
+                    if case .diskBusy(let v, let n, let h) = model.sheet { model.closeAllAndEject(v, name: n, holders: h) }
                 case "clicar": TestClicks.click(rowNamed: arg, in: model)  // a real mouse click on that row
                 case "clique-duplo": TestClicks.click(rowNamed: arg, in: model, double: true)
                 case "esperar": try? await Task.sleep(for: .seconds(Double(arg) ?? 5))

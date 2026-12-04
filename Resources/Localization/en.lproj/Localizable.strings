@@ -37,6 +37,7 @@
 "Apagar de vez" = "Delete Permanently";
 "Apagar manda para a Lixeira. Na Lixeira do Acha.i, Devolver põe o item de volta no lugar de onde saiu, e Limpar apaga tudo de vez, sempre perguntando antes." = "Deleting moves to the Trash. In Acha.i’s Trash, Put Back returns the item to where it came from, and Empty deletes everything for good, always asking first.";
 "Aplicar aos demais" = "Apply to all";
+"App" = "App";
 "As etiquetas são as do Finder. Ponha ou tire pelo botão direito › Etiquetas; clique numa etiqueta na barra lateral para ver tudo o que a tem, ou arraste arquivos até ela." = "Tags are Finder’s. Add or remove them with right-click › Tags; click a tag in the sidebar to see everything that has it, or drag files onto it.";
 "As etiquetas são as mesmas do Finder: o que você marca aqui aparece lá, e o contrário também." = "These are Finder’s tags: what you tag here shows up there, and the other way round.";
 "Aumentar ícones" = "Bigger Icons";
@@ -88,6 +89,7 @@
 "Discos e servidores" = "Disks and servers";
 "Discos externos" = "External disks";
 "Discos" = "Disks";
+"Do sistema (não podem ser fechados por aqui)" = "System (can’t be quit from here)";
 "Duplicados (⌥⇧⌘D) acha arquivos de conteúdo idêntico na pasta aberta ou entre os resultados de uma busca. Remover todos os duplicados mantém o arquivo mais antigo de cada grupo e compara cada cópia byte a byte antes de mandá-la para a Lixeira." = "Duplicates (⌥⇧⌘D) finds files with identical contents in the open folder or among search results. Remove All Duplicates keeps the oldest file of each group and compares each copy byte by byte before moving it to the Trash.";
 "Duplicados" = "Duplicates";
 "Duplicar" = "Duplicate";
@@ -100,10 +102,12 @@
 "Escolha a pasta de destino na árvore." = "Choose the destination folder in the tree.";
 "Escolha um disco ou pasta à esquerda" = "Choose a disk or folder on the left";
 "Escolha um disco ou pasta à esquerda, digite um padrão no campo de busca e aperte Enter. A busca inclui todas as subpastas e olha só o nome dos arquivos, nunca o conteúdo." = "Pick a disk or folder on the left, type a pattern in the search field and press Return. The search covers every subfolder and looks only at file names, never at their contents.";
+"Esperando os programas fecharem para ejetar “%@”…" = "Waiting for the programs to quit to eject “%@”…";
 "Essa pasta não existe." = "That folder doesn’t exist.";
 "Etiquetas" = "Tags";
 "Extensão" = "Extension";
 "Favoritos" = "Favorites";
+"Fechar todos e ejetar" = "Quit All and Eject";
 "Fechar" = "Close";
 "Fica o arquivo mais antigo de cada um dos %@ grupos. Antes de sair, cada cópia é comparada byte a byte com o arquivo que fica; a que tiver mudado desde a busca não é tocada.\n\nLibera %@ quando a Lixeira for limpa. Até lá, tudo pode voltar pela Lixeira do Acha.i › Devolver." = "The oldest file of each of the %1$@ groups stays. Before it goes, each copy is compared byte by byte with the file that stays; a copy that changed since the search is left alone.\n\nFrees %2$@ when the Trash is emptied. Until then, everything can come back with Acha.i’s Trash › Put Back.";
 "Geral" = "General";
@@ -185,7 +189,9 @@
 "Oculto" = "Hidden";
 "Onde" = "Where";
 "Ordenar por" = "Sort By";
+"Os apps fecham como no ⌘Q: se algum tiver um documento sem salvar, ele mesmo pergunta antes." = "Apps quit as with ⌘Q: if one has an unsaved document, it asks first.";
 "Os arquivos foram abertos nos apps deles. Use ⌘P lá para imprimir." = "The files were opened in their apps. Use ⌘P there to print.";
+"Para ejetar, estes programas precisam ser fechados:" = "To eject, these programs must quit:";
 "Para procurar em tudo, o Acha.i precisa do Acesso Total ao Disco: Ajustes do Sistema › Privacidade e Segurança › Acesso Total ao Disco › + › Acha.i. Sem ela, o macOS esconde pastas como Documentos, Mesa e discos externos." = "To search everywhere, Acha.i needs Full Disk Access: System Settings › Privacy & Security › Full Disk Access › + › Acha.i. Without it, macOS hides folders such as Documents, Desktop and external disks.";
 "Parar" = "Stop";
 "Pasta acima" = "Enclosing Folder";
@@ -196,17 +202,21 @@
 "Permissões" = "Permissions";
 "Preparando o índice…" = "Preparing the index…";
 "Privacidade" = "Privacy";
+"Processo do sistema" = "System process";
+"Processos do sistema, como o Spotlight, costumam soltar o disco em instantes. Se o disco não for ejetado, tente de novo daqui a pouco." = "System processes such as Spotlight usually let go of the disk in a moment. If the disk isn’t ejected, try again shortly.";
 "Procura também em pastas ocultas, do sistema, dentro de apps e de programação" = "Also searches hidden, system, app-bundle and developer folders";
 "Procurando %@… %lld encontrados" = "Searching %1$@… %2$lld found";
 "Procurando a pasta “%@”…" = "Looking for the folder “%@”…";
 "Procurando computadores na rede…" = "Looking for computers on the network…";
 "Procurar duplicados" = "Find Duplicates";
 "Procurar" = "Searching";
+"Programa de Terminal" = "Terminal program";
 "Proprietário" = "Owner";
 "Pré-visualizar (espaço)" = "Quick Look (space)";
 "Pular" = "Skip";
 "Páginas" = "Pages";
 "Pôr na área de transferência" = "Put on Clipboard";
+"Quem está usando o disco é o próprio macOS." = "The disk is being used by macOS itself.";
 "Recortar" = "Cut";
 "Rede" = "Network";
 "Rede…" = "Network…";
@@ -227,6 +237,7 @@
 "Substituir manda o item que já está lá para a Lixeira." = "Replace moves the item already there to the Trash.";
 "Substituir" = "Replace";
 "Tamanho" = "Size";
+"Tentar ejetar de novo" = "Try Ejecting Again";
 "Tipo" = "Kind";
 "Todos" = "Everyone";
 "Trabalhar com arquivos" = "Working with files";
@@ -273,4 +284,5 @@
 "Última pasta aberta" = "Last folder opened";
 "Último acesso" = "Last opened";
 "é o mesmo arquivo no disco (link)" = "is the same file on disk (link)";
+"“%@” está em uso" = "“%@” is in use";
 "“%@” foi aberto no app dele. Use ⌘P lá para imprimir." = "“%@” was opened in its app. Use ⌘P there to print.";

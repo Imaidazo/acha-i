@@ -70,6 +70,7 @@ enum Sheet: Identifiable {
     case goToFolder
     case connectToServer
     case network
+    case diskBusy(URL, String, [DiskHolder])
 
     var id: String {
         switch self {
@@ -79,6 +80,7 @@ enum Sheet: Identifiable {
         case .goToFolder: "goto"
         case .connectToServer: "connect"
         case .network: "network"
+        case .diskBusy(let url, _, let holders): "busy-\(url.path)-\(holders.count)"
         }
     }
 }
@@ -604,6 +606,7 @@ final class SearchModel {
         busy = String(localized: "Ejetando “\(name)”…")
         Task.detached(priority: .userInitiated) { [weak self] in
             var failure: String?
+            var holders: [DiskHolder] = []
             let image = SearchModel.diskImageDevice(mountedAt: volume)
             do {
                 try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
@@ -612,8 +615,9 @@ final class SearchModel {
                 if let image { SearchModel.run("/usr/bin/hdiutil", ["detach", image, "-quiet"]) }
             } catch {
                 failure = error.localizedDescription
+                holders = DiskHolder.using(volume)
             }
-            await self?.finishEject(name: name, failure: failure)
+            await self?.finishEject(name: name, failure: failure, volume: volume, holders: holders)
         }
     }
 
@@ -646,9 +650,31 @@ final class SearchModel {
         return process.terminationStatus == 0 ? data : nil
     }
 
-    private func finishEject(name: String, failure: String?) {
+    private func finishEject(name: String, failure: String?, volume: URL? = nil, holders: [DiskHolder] = []) {
         busy = nil
-        if let failure { Dialogs.ejectFailed(name: name, reason: failure) }
+        guard let failure else { return }
+        // In use: show who, and offer to close them and eject.
+        if let volume, !holders.isEmpty {
+            sheet = .diskBusy(volume, name, holders)
+        } else {
+            Dialogs.ejectFailed(name: name, reason: failure)
+        }
+    }
+
+    /// "Fechar todos e ejetar": asks each program to quit, waits for them (an app may first ask
+    /// to save a document — up to two minutes), then ejects.
+    func closeAllAndEject(_ volume: URL, name: String, holders: [DiskHolder]) {
+        sheet = nil
+        let closable = holders.filter { !$0.isSystem }
+        closable.forEach { $0.close() }
+        busy = String(localized: "Esperando os programas fecharem para ejetar “\(name)”…")
+        Task {
+            for _ in 0..<240 where closable.contains(where: \.isRunning) {
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            busy = nil
+            eject(volume, name: name)
+        }
     }
 
     // MARK: Duplicates
