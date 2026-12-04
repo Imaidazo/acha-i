@@ -139,13 +139,6 @@ struct SidebarToggle: View {
     }
 }
 
-/// Filled in with the tags feature.
-struct TagSettings: View {
-    var body: some View {
-        Text("Etiquetas").padding(20)
-    }
-}
-
 struct AdvancedSettings: View {
     @AppStorage(Pref.showAllExtensions) private var extensions = true
     @AppStorage(Pref.foldersFirst) private var foldersFirst = false

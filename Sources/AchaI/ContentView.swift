@@ -17,6 +17,7 @@ struct ContentView: View {
     @AppStorage(Pref.sidebar("icloud")) private var showICloud = true
     @AppStorage(Pref.sidebar("airdrop")) private var showAirDrop = true
     @AppStorage(Pref.sidebar("lixeira")) private var showTrash = true
+    @AppStorage(Pref.sidebar("etiquetas")) private var showTags = true
     @State private var selection: FolderNode?
     private let trashNode = FolderNode(url: Trash.home, name: String(localized: "Lixeira"))
 
@@ -49,6 +50,20 @@ struct ContentView: View {
                         .contentShape(.rect)
                         .simultaneousGesture(TapGesture().onEnded { model.airDrop() })
                         .dropDestination(for: URL.self) { urls, _ in model.airDrop(urls); return true }
+                    }
+                }
+                if showTags {
+                    Section("Etiquetas") {
+                        ForEach(TagCatalog.sidebar) { tag in
+                            HStack(spacing: 8) {
+                                TagDots(tags: [tag.name])
+                                Text(verbatim: tag.title)
+                            }
+                            .contentShape(.rect)
+                            .simultaneousGesture(TapGesture().onEnded { model.findTagged(tag.name) })
+                            // Files dropped on a tag get it, as in Finder.
+                            .dropDestination(for: URL.self) { urls, _ in model.addTag(tag.name, to: urls); return true }
+                        }
                     }
                 }
                 if showTrash {
@@ -295,6 +310,11 @@ struct ContentView: View {
                 case "colar": model.paste()
                 case "duplicados": model.findDuplicates()
                 case "ajuda": openWindow(id: "ajuda")
+                case "etiqueta": // etiqueta:<nome> — toggles the tag on the selection
+                    model.toggleTag(arg, on: model.selectedRows().map(\.url))
+                case "buscar-etiqueta": model.findTagged(arg)
+                case "estado": print("seleção:", model.selection.map(\.lastPathComponent), "· janelinha:", model.sheet.map { "\($0.id)" } ?? "nenhuma")
+                case "linhas": print("linhas:", model.rows.map { $0.name + ($0.tags.isEmpty ? "" : " " + $0.tags.description) })
                 case "area": openWindow(id: "area")
                 case "historico": // prints the clipboard history (newest first)
                     print("histórico:", Clipboard.shared.entries.map { ($0.cut ? "✂︎ " : "") + $0.paths.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: "+") + " [" + ($0.source ?? "?") + "]" })
@@ -492,7 +512,10 @@ struct NameText: View {
         if model.editingURL == row.url {
             InlineNameField(name: row.name) { model.finishRename(row.url, to: $0) }
         } else {
-            Text(verbatim: shownName(row.url)).lineLimit(lines)
+            HStack(spacing: 6) {
+                Text(verbatim: shownName(row.url)).lineLimit(lines)
+                TagDots(tags: row.tags)
+            }
         }
     }
 }
@@ -743,6 +766,7 @@ struct RowMenu: View {
                 model.compress(ids)
             }
             ShareLink(items: rows.map(\.url)) { Text("Compartilhar…") }
+            TagMenu(model: model, urls: rows.map(\.url))
             if let whatsapp = WhatsApp.app, rows.allSatisfy({ WhatsApp.accepts($0.url) }) {
                 Button("Enviar pelo WhatsApp") { model.openWith(whatsapp, ids) }
             }

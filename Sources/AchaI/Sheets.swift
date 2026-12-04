@@ -240,6 +240,8 @@ struct InfoSheet: View {
         }
         if let owner = attrs?[.ownerAccountName] as? String { out.append((String(localized: "Proprietário"), owner)) }
         if let mode = attrs?[.posixPermissions] as? Int { out.append((String(localized: "Permissões"), permissions(mode))) }
+        let tags = Tags.of(url)
+        if !tags.isEmpty { out.append((String(localized: "Etiquetas"), tags.map(TagCatalog.title(of:)).joined(separator: ", "))) }
         out.append((String(localized: "Bloqueado"), v?.isUserImmutable == true ? String(localized: "Sim") : String(localized: "Não")))
         if v?.isHidden == true { out.append((String(localized: "Oculto"), String(localized: "Sim"))) }
         if v?.hasHiddenExtension == true { out.append((String(localized: "Extensão"), String(localized: "oculta"))) }

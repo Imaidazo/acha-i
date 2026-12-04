@@ -21,9 +21,12 @@ public struct ScanOptions: Sendable {
     /// Also look inside hidden items, system folders, package contents and developer folders
     /// (the equivalent of DOS `DIR /A:H`).
     public var includeSystem: Bool
+    /// Only items carrying this Finder tag (case and accents ignored).
+    public var tag: String?
 
-    public init(includeSystem: Bool = false) {
+    public init(includeSystem: Bool = false, tag: String? = nil) {
         self.includeSystem = includeSystem
+        self.tag = tag
     }
 }
 
@@ -67,7 +70,9 @@ public enum Scanner {
         onMatch: (Match) -> Void
     ) -> ScanStats {
         var stats = ScanStats()
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isHiddenKey]
+        var keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isHiddenKey]
+        // Read together with the listing of each folder, not file by file.
+        if options.tag != nil { keys.append(.tagNamesKey) }
         var enumOptions: FileManager.DirectoryEnumerationOptions = []
         if !options.includeSystem {
             enumOptions.insert(.skipsHiddenFiles)
@@ -102,6 +107,10 @@ public enum Scanner {
                 }
             }
 
+            if let tag = options.tag,
+               !(values?.tagNames ?? []).contains(where: { Pattern.sameName($0, tag) }) {
+                continue
+            }
             if pattern.matches(url.lastPathComponent) {
                 let extra = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
                 onMatch(Match(

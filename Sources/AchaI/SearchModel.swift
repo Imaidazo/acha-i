@@ -15,6 +15,8 @@ struct Row: Identifiable, Hashable, Sendable {
     var kind: String { isDirectory ? "" : url.pathExtension.lowercased() }
     /// Duplicates view: which group of identical files this belongs to (1, 2, …).
     var group = 0
+    /// Finder tags.
+    var tags: [String] = []
 
     var id: URL { url }
 
@@ -25,9 +27,10 @@ struct Row: Identifiable, Hashable, Sendable {
         isDirectory = m.isDirectory
         size = m.size ?? -1
         modified = m.modified ?? .distantPast
+        tags = Tags.of(m.url)
     }
 
-    static let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]
+    static let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey, .tagNamesKey]
 
     /// Reads the item's details from disk.
     init(url: URL) {
@@ -499,6 +502,55 @@ final class SearchModel {
             let outcome = FileOps.emptyTrash(folders)
             for (item, _) in outcome.done { TrashLog.standard.forget(item) }
             await self?.finishOperation(outcome, removing: true)
+        }
+    }
+
+    // MARK: Tags
+
+    /// Right-click › Etiquetas, or files dropped on a tag in the sidebar.
+    func toggleTag(_ tag: String, on urls: [URL]) {
+        do { try Tags.toggle(tag, on: urls) } catch {
+            Dialogs.reportFailures(urls.map { ($0, error.localizedDescription) })
+        }
+        for i in rows.indices where urls.contains(rows[i].url) { rows[i].tags = Tags.of(rows[i].url) }
+        refreshToken += 1
+    }
+
+    /// Adds a tag (files dropped on it in the sidebar), without removing it from any.
+    func addTag(_ tag: String, to urls: [URL]) {
+        let missing = urls.filter { !Tags.has(tag, $0) }
+        if !missing.isEmpty { toggleTag(tag, on: missing) }
+    }
+
+    /// A tag in the sidebar: everything carrying it, in the home folder and on the other disks,
+    /// read from the disk itself (Finder asks the Spotlight index, which can be missing things).
+    func findTagged(_ tag: String) {
+        cancelRunning()
+        generation += 1
+        let gen = generation
+        rows = []
+        selection = []
+        examined = 0
+        unreadable = 0
+        wasStopped = false
+        searching = true
+        isSearchResult = true
+        lastPattern = tag
+        progressText = String(localized: "Procurando o que tem a etiqueta “\(tag)”…")
+        let roots = [FileManager.default.homeDirectoryForCurrentUser] + FolderNode.volumes().map(\.url).filter { $0.path != "/" }
+        let options = ScanOptions(includeSystem: includeSystem, tag: tag)
+        let start = Date()
+        task = Task.detached(priority: .userInitiated) { [weak self] in
+            var found: [Row] = []
+            var stats = ScanStats()
+            for root in roots where !Task.isCancelled {
+                let s = Scanner.scan(root: root, pattern: AchaiCore.Pattern("*")!, options: options) { found.append(Row($0)) }
+                stats.examined += s.examined
+                stats.unreadable += s.unreadable
+                stats.cancelled = stats.cancelled || s.cancelled
+            }
+            let elapsed = Date().timeIntervalSince(start)
+            await self?.finish(found, stats: stats, elapsed: elapsed, gen: gen)
         }
     }
 
@@ -987,6 +1039,7 @@ final class SearchModel {
 
     private func finish(_ more: [Row], stats: ScanStats, elapsed: TimeInterval, gen: Int) {
         guard gen == generation else { return }
+        progressText = nil
         rows.append(contentsOf: more)
         // Sorting once at the end keeps the list stable while it is still filling.
         rows = sorted(rows, sortOrder)

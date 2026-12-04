@@ -49,6 +49,15 @@ struct HelpContent: View {
                     Text("Duplicados (⌥⇧⌘D) acha arquivos de conteúdo idêntico na pasta aberta ou entre os resultados de uma busca. Remover todos os duplicados mantém o arquivo mais antigo de cada grupo e compara cada cópia byte a byte antes de mandá-la para a Lixeira.")
                 }
 
+                HelpSection("Área de transferência e etiquetas") {
+                    Text("Editar › Mostrar Área de Transferência lista os últimos arquivos copiados ou recortados, aqui ou em outros apps. Escolha um e clique em Colar aqui para colar na janela da frente, ou em Pôr na área de transferência para colar com ⌘V em qualquer app.")
+                    Text("As etiquetas são as do Finder. Ponha ou tire pelo botão direito › Etiquetas; clique numa etiqueta na barra lateral para ver tudo o que a tem, ou arraste arquivos até ela.")
+                }
+
+                HelpSection("Ajustes") {
+                    Text("Acha.i › Ajustes (⌘,) define onde as janelas novas abrem, o modo de visualização padrão, o que aparece na barra lateral, as etiquetas e o tamanho do histórico da área de transferência.")
+                }
+
                 HelpSection("Discos e servidores") {
                     Text("O botão ⏏ ao lado de um disco o ejeta. Ir › Conectar ao servidor (⌘K) abre pastas de rede, como smb://servidor/pasta.")
                 }
