@@ -747,6 +747,12 @@ final class SearchModel {
         board.clearContents()
         board.writeObjects(urls as [NSURL])
         SearchModel.cut = isCut ? (Set(urls), board.changeCount) : nil
+        Clipboard.shared.record(urls, cut: isCut)
+    }
+
+    /// A cut taken back from the clipboard history: the next ⌘V moves these files.
+    static func markCut(_ urls: [URL]) {
+        cut = (Set(urls), NSPasteboard.general.changeCount)
     }
 
     /// ⌘V: copies here, or moves here when the pasteboard holds what was cut.

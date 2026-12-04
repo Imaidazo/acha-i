@@ -295,6 +295,13 @@ struct ContentView: View {
                 case "colar": model.paste()
                 case "duplicados": model.findDuplicates()
                 case "ajuda": openWindow(id: "ajuda")
+                case "area": openWindow(id: "area")
+                case "historico": // prints the clipboard history (newest first)
+                    print("histórico:", Clipboard.shared.entries.map { ($0.cut ? "✂︎ " : "") + $0.paths.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: "+") + " [" + ($0.source ?? "?") + "]" })
+                case "colar-historico": // colar-historico:<n> pastes entry n (1 = newest) into the window in front
+                    if let n = Int(arg), Clipboard.shared.entries.indices.contains(n - 1), let front = Windows.current {
+                        Clipboard.shared.paste(Clipboard.shared.entries[n - 1], into: front)
+                    }
                 case "ajustes": NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
                 case "ajustes-imagem": // draws each settings tab to <arg>/<tab>.png
                     let tabs: [(String, AnyView)] = [("geral", AnyView(GeneralSettings())), ("barra", AnyView(SidebarSettings())),

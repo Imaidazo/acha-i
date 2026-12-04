@@ -21,6 +21,11 @@ struct AchaIApp: App {
             SettingsView()
         }
 
+        Window(String(localized: "Área de Transferência"), id: "area") {
+            ClipboardView()
+        }
+        .defaultSize(width: 520, height: 440)
+
         Window(String(localized: "Ajuda do Acha.i"), id: "ajuda") {
             HelpView()
         }
@@ -110,6 +115,8 @@ struct MenuCommands: Commands {
                 KeyHandler.isEditingText ? KeyHandler.text(#selector(NSText.selectAll(_:))) : model?.selectAll()
             }
             .keyboardShortcut("a")
+            Divider()
+            Button("Mostrar Área de Transferência") { openWindow(id: "area") }
         }
         CommandMenu("Ir") {
             Button("Voltar") { model?.goBack() }.keyboardShortcut("[")
@@ -364,6 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         hideHelpSearch()
+        Clipboard.shared.start()
         scheduleSnapshotIfAsked()
     }
 

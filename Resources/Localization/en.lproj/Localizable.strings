@@ -1,6 +1,7 @@
 /* Acha.i — English. Keys are the Portuguese source texts; checked by scripts/conferir-traducoes.py */
 
 "%@ cópias foram para a Lixeira." = "%@ copies were moved to the Trash.";
+"%@ e mais %@" = "%1$@ and %2$@ more";
 "%@ em disco · %@ itens" = "%1$@ on disk · %2$@ items";
 "%@ grupos iguais · %@ arquivos · %@ a liberar · %@ s" = "%1$@ groups of identical files · %2$@ files · %3$@ to free · %4$@ s";
 "%@ itens selecionados" = "%@ items selected";
@@ -42,6 +43,8 @@
 "Caminho" = "Path";
 "Cancelar" = "Cancel";
 "Clique numa pasta à esquerda ou dê clique duplo numa pasta da lista. Voltar e Avançar ficam no alto da janela. Ir › Ir para a pasta (⇧⌘G) aceita um caminho digitado. A barra de caminho, no rodapé, mostra onde está o item selecionado; clique numa pasta dela para ir até lá." = "Click a folder on the left or double-click a folder in the list. Back and Forward are at the top of the window. Go › Go to Folder (⇧⌘G) takes a typed path. The path bar at the bottom shows where the selected item is; click a folder in it to go there.";
+"Cola na pasta da janela do Acha.i que está na frente" = "Pastes into the folder of the Acha.i window in front";
+"Colar aqui" = "Paste Here";
 "Colar" = "Paste";
 "Colunas" = "Columns";
 "Comparando %@ arquivos… %@ vistos" = "Comparing %1$@ files… %2$@ checked";
@@ -113,6 +116,7 @@
 "Já existe um item com esse nome aqui." = "An item with that name already exists here.";
 "Já existe “%@” em “%@”." = "“%1$@” already exists in “%2$@”.";
 "Limpando a Lixeira…" = "Emptying the Trash…";
+"Limpar histórico" = "Clear History";
 "Limpar" = "Empty";
 "Lista" = "List";
 "Listando arquivos…" = "Listing files…";
@@ -130,6 +134,7 @@
 "Mostrar ou ocultar barra de abas" = "Show or Hide Tab Bar";
 "Mostrar todas as abas" = "Show All Tabs";
 "Mostrar todas as extensões de arquivo" = "Show all filename extensions";
+"Mostrar Área de Transferência" = "Show Clipboard";
 "Movendo para a Lixeira…" = "Moving to the Trash…";
 "Movendo…" = "Moving…";
 "Mover %@ cópias para a Lixeira?" = "Move %@ copies to the Trash?";
@@ -138,6 +143,7 @@
 "Mover para a Lixeira" = "Move to Trash";
 "Mover para…" = "Move to…";
 "Mover" = "Move";
+"Nada copiado ainda. Os arquivos que você copiar ou recortar, aqui ou em outros apps, aparecem nesta lista." = "Nothing copied yet. Files you copy or cut, here or in other apps, show up in this list.";
 "Navegar" = "Browsing";
 "Nenhum arquivo duplicado · comparou %@ arquivos em %@ s" = "No duplicate files · compared %1$@ files in %2$@ s";
 "Nenhum computador compartilhando pastas foi encontrado." = "No computer sharing folders was found.";
@@ -156,6 +162,7 @@
 "O Acha.i não usa a internet, não cria índice e não coleta dados de uso." = "Acha.i does not use the network, builds no index and collects no usage data.";
 "O botão direito oferece Abrir com, Informações, Duplicar, Comprimir, Compartilhar, Copiar para e Mover para." = "Right-click offers Open With, Get Info, Duplicate, Compress, Share, Copy to and Move to.";
 "O botão ⏏ ao lado de um disco o ejeta. Ir › Conectar ao servidor (⌘K) abre pastas de rede, como smb://servidor/pasta." = "The ⏏ button next to a disk ejects it. Go › Connect to Server (⌘K) opens network folders such as smb://server/folder.";
+"O histórico está desligado em Ajustes › Avançado." = "History is turned off in Settings › Advanced.";
 "O nome não pode ficar vazio." = "The name can’t be empty.";
 "O nome não pode ter “/”." = "The name can’t contain “/”.";
 "Ocultar barra de caminho" = "Hide Path Bar";
@@ -183,9 +190,11 @@
 "Pré-visualizar (espaço)" = "Quick Look (space)";
 "Pular" = "Skip";
 "Páginas" = "Pages";
+"Pôr na área de transferência" = "Put on Clipboard";
 "Recortar" = "Cut";
 "Rede" = "Network";
 "Rede…" = "Network…";
+"Remover do histórico" = "Remove from History";
 "Remover todos os duplicados" = "Remove All Duplicates";
 "Renomear" = "Rename";
 "Renomear: Enter, ou um clique no item que já estava selecionado. Copiar, recortar e colar: ⌘C, ⌘X, ⌘V; recortar só move o arquivo no momento de colar. Arrastar e soltar: no mesmo disco move, para outro disco copia, e com ⌥ sempre copia. A barra de espaço mostra a prévia do item." = "Rename: Return, or a click on the item that was already selected. Copy, cut and paste: ⌘C, ⌘X, ⌘V; cut only moves the file when you paste. Drag and drop: same disk moves, another disk copies, and ⌥ always copies. The space bar shows a preview of the item.";
@@ -210,6 +219,7 @@
 "Você" = "You";
 "Voltar à pasta anterior (⌘[)" = "Back to the previous folder (⌘[)";
 "Voltar" = "Back";
+"alguns não existem mais" = "some no longer exist";
 "calculando…" = "calculating…";
 "duplicados" = "duplicates";
 "examinou %@ em %@ s" = "examined %1$@ in %2$@ s";
@@ -228,12 +238,14 @@
 "os PDFs cujo nome começa com A" = "PDFs whose name starts with A";
 "pasta sem título" = "untitled folder";
 "pasta" = "folder";
+"recortado" = "cut";
 "sem acesso" = "no access";
 "só gravação" = "write only";
 "só leitura" = "read only";
 "todos os PDFs" = "every PDF";
 "uma palavra solta acha todo nome que a contém" = "a plain word finds every name that contains it";
 "vários padrões de uma vez, separados por ponto e vírgula" = "several patterns at once, separated by semicolons";
+"Área de Transferência" = "Clipboard";
 "Ícones (⌘1), Lista (⌘2) ou Colunas com pré-visualização (⌘3)" = "Icons (⌘1), List (⌘2) or Columns with preview (⌘3)";
 "Ícones" = "Icons";
 "Última pasta aberta" = "Last folder opened";
