@@ -10,7 +10,15 @@ struct DiskHolder: Identifiable, Hashable {
     let isApp: Bool
     /// Owned by macOS (Spotlight, for example): an app cannot close it.
     let isSystem: Bool
+    /// For a Terminal program: the app it runs in ("Terminal", "Visual Studio Code"…).
+    var hostApp: String?
     var id: pid_t { pid }
+
+    /// A command shell (zsh, bash…): interactive shells ignore the polite stop signal on
+    /// purpose; what ends them is the signal sent when their Terminal window is closed.
+    var isShell: Bool {
+        ["zsh", "bash", "sh", "fish", "tcsh", "csh", "ksh"].contains(name.trimmingCharacters(in: CharacterSet(charactersIn: "-")))
+    }
 
     var icon: NSImage? {
         NSRunningApplication(processIdentifier: pid)?.icon
@@ -33,11 +41,31 @@ struct DiskHolder: Identifiable, Hashable {
             default: break
             }
         }
+        // Parent of every process, to say which app a Terminal program belongs to.
+        var parent: [pid_t: pid_t] = [:]
+        if let ps = SearchModel.run("/bin/ps", ["-axo", "pid=,ppid="]), let table = String(data: ps, encoding: .utf8) {
+            for line in table.split(separator: "\n") {
+                let parts = line.split(separator: " ").compactMap { pid_t($0) }
+                if parts.count == 2 { parent[parts[0]] = parts[1] }
+            }
+        }
+        func host(of pid: pid_t) -> String? {
+            var current = parent[pid]
+            for _ in 0..<10 {
+                guard let p = current, p > 1 else { return nil }
+                if let app = NSRunningApplication(processIdentifier: p), app.activationPolicy != .prohibited {
+                    return app.localizedName
+                }
+                current = parent[p]
+            }
+            return nil
+        }
         return holders.filter { $0.key != me && $0.key > 0 }.map { pid, info in
             let app = NSRunningApplication(processIdentifier: pid)
             let isApp = app.map { $0.activationPolicy != .prohibited } ?? false
             return DiskHolder(pid: pid, name: app?.localizedName ?? info.command, isApp: isApp,
-                              isSystem: !info.login.isEmpty && info.login != user)
+                              isSystem: !info.login.isEmpty && info.login != user,
+                              hostApp: isApp ? nil : host(of: pid))
         }
         .sorted { ($0.isApp ? 0 : 1, $0.name) < ($1.isApp ? 0 : 1, $1.name) }
     }
@@ -48,17 +76,53 @@ struct DiskHolder: Identifiable, Hashable {
         if isApp, let app = NSRunningApplication(processIdentifier: pid) {
             app.terminate()
         } else {
-            kill(pid, SIGTERM)
+            // The programs it started go too (they often sit in the same folder).
+            for child in DiskHolder.descendants(of: pid) { kill(child, SIGTERM) }
+            kill(pid, isShell ? SIGHUP : SIGTERM)
+        }
+    }
+
+    /// Every process started by `pid`, children first.
+    nonisolated static func descendants(of pid: pid_t) -> [pid_t] {
+        guard let ps = SearchModel.run("/bin/ps", ["-axo", "pid=,ppid="]),
+              let table = String(data: ps, encoding: .utf8) else { return [] }
+        var children: [pid_t: [pid_t]] = [:]
+        for line in table.split(separator: "\n") {
+            let parts = line.split(separator: " ").compactMap { pid_t($0) }
+            if parts.count == 2 { children[parts[1], default: []].append(parts[0]) }
+        }
+        var found: [pid_t] = []
+        var queue = children[pid] ?? []
+        while let next = queue.popLast() {
+            found.append(next)
+            queue += children[next] ?? []
+        }
+        return found.reversed()
+    }
+
+    /// Only after the person asked, when the polite way did not work (Activity Monitor's
+    /// Force Quit): unsaved work in that program is lost.
+    func forceClose() {
+        if isApp, let app = NSRunningApplication(processIdentifier: pid) {
+            app.forceTerminate()
+        } else {
+            // Stop it first so it cannot start new programs, then its programs, then it.
+            kill(pid, SIGSTOP)
+            for child in DiskHolder.descendants(of: pid) { kill(child, SIGKILL) }
+            kill(pid, SIGKILL)
         }
     }
 
     var isRunning: Bool { kill(pid, 0) == 0 }
 }
 
-/// "Disco em uso": the list, Cancelar and Fechar todos e ejetar.
+/// "Disco em uso": the list, Cancelar and Fechar todos e ejetar — or, when some did not close
+/// the normal way, Forçar fechamento.
 struct BusyDiskSheet: View {
     let volumeName: String
     let holders: [DiskHolder]
+    /// The second round: these were asked to quit and did not.
+    var refused = false
     let onCancel: () -> Void
     let onCloseAll: () -> Void
 
@@ -70,8 +134,8 @@ struct BusyDiskSheet: View {
                 Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle).foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("“\(volumeName)” está em uso").font(.headline)
-                    Text(closable.isEmpty
-                         ? "Quem está usando o disco é o próprio macOS."
+                    Text(closable.isEmpty ? "Quem está usando o disco é o próprio macOS."
+                         : refused ? "Estes programas não fecharam do jeito normal:"
                          : "Para ejetar, estes programas precisam ser fechados:")
                         .foregroundStyle(.secondary)
                 }
@@ -87,7 +151,9 @@ struct BusyDiskSheet: View {
                 }
             }
             .frame(minHeight: 180)
-            Text(system.isEmpty
+            Text(refused && !closable.isEmpty
+                 ? "Forçar fechamento é como o Forçar Encerrar do Monitor de Atividade: o que não estiver salvo nesses programas se perde."
+                 : system.isEmpty
                  ? "Os apps fecham como no ⌘Q: se algum tiver um documento sem salvar, ele mesmo pergunta antes."
                  : "Processos do sistema, como o Spotlight, costumam soltar o disco em instantes. Se o disco não for ejetado, tente de novo daqui a pouco.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -95,8 +161,12 @@ struct BusyDiskSheet: View {
             HStack {
                 Spacer()
                 Button("Cancelar", role: .cancel, action: onCancel).keyboardShortcut(.cancelAction)
-                Button(closable.isEmpty ? "Tentar ejetar de novo" : "Fechar todos e ejetar", action: onCloseAll)
-                    .keyboardShortcut(.defaultAction)
+                if refused && !closable.isEmpty {
+                    Button("Forçar fechamento e ejetar", role: .destructive, action: onCloseAll)
+                } else {
+                    Button(closable.isEmpty ? "Tentar ejetar de novo" : "Fechar todos e ejetar", action: onCloseAll)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(24)
@@ -116,7 +186,10 @@ private struct HolderRow: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: holder.name)
-                Text(holder.isApp ? "App" : holder.isSystem ? "Processo do sistema" : "Programa de Terminal")
+                Text(holder.isApp ? String(localized: "App")
+                     : holder.isSystem ? String(localized: "Processo do sistema")
+                     : holder.hostApp.map { String(localized: "Programa de Terminal, numa janela do \($0)") }
+                     ?? String(localized: "Programa de Terminal"))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

@@ -104,12 +104,15 @@
 "Escolha um disco ou pasta à esquerda, digite um padrão no campo de busca e aperte Enter. A busca inclui todas as subpastas e olha só o nome dos arquivos, nunca o conteúdo." = "Pick a disk or folder on the left, type a pattern in the search field and press Return. The search covers every subfolder and looks only at file names, never at their contents.";
 "Esperando os programas fecharem para ejetar “%@”…" = "Waiting for the programs to quit to eject “%@”…";
 "Essa pasta não existe." = "That folder doesn’t exist.";
+"Estes programas não fecharam do jeito normal:" = "These programs didn’t quit the normal way:";
 "Etiquetas" = "Tags";
 "Extensão" = "Extension";
 "Favoritos" = "Favorites";
 "Fechar todos e ejetar" = "Quit All and Eject";
 "Fechar" = "Close";
 "Fica o arquivo mais antigo de cada um dos %@ grupos. Antes de sair, cada cópia é comparada byte a byte com o arquivo que fica; a que tiver mudado desde a busca não é tocada.\n\nLibera %@ quando a Lixeira for limpa. Até lá, tudo pode voltar pela Lixeira do Acha.i › Devolver." = "The oldest file of each of the %1$@ groups stays. Before it goes, each copy is compared byte by byte with the file that stays; a copy that changed since the search is left alone.\n\nFrees %2$@ when the Trash is emptied. Until then, everything can come back with Acha.i’s Trash › Put Back.";
+"Forçar fechamento e ejetar" = "Force Quit and Eject";
+"Forçar fechamento é como o Forçar Encerrar do Monitor de Atividade: o que não estiver salvo nesses programas se perde." = "Force Quit works like Activity Monitor’s Force Quit: anything unsaved in these programs is lost.";
 "Geral" = "General";
 "Gerenciador de arquivos com a busca do MS-DOS." = "A file manager with MS-DOS-style search.";
 "Grupo" = "Group";
@@ -211,6 +214,7 @@
 "Procurar duplicados" = "Find Duplicates";
 "Procurar" = "Searching";
 "Programa de Terminal" = "Terminal program";
+"Programa de Terminal, numa janela do %@" = "Terminal program, in a %@ window";
 "Proprietário" = "Owner";
 "Pré-visualizar (espaço)" = "Quick Look (space)";
 "Pular" = "Skip";

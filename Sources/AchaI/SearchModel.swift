@@ -70,7 +70,7 @@ enum Sheet: Identifiable {
     case goToFolder
     case connectToServer
     case network
-    case diskBusy(URL, String, [DiskHolder])
+    case diskBusy(URL, String, [DiskHolder], refused: Bool)
 
     var id: String {
         switch self {
@@ -80,7 +80,7 @@ enum Sheet: Identifiable {
         case .goToFolder: "goto"
         case .connectToServer: "connect"
         case .network: "network"
-        case .diskBusy(let url, _, let holders): "busy-\(url.path)-\(holders.count)"
+        case .diskBusy(let url, _, let holders, let refused): "busy-\(url.path)-\(holders.count)-\(refused)"
         }
     }
 }
@@ -597,7 +597,9 @@ final class SearchModel {
 
     /// Ejects a disk, as Finder does. If Acha.i is showing something on that disk it steps out
     /// first, so that Acha.i itself does not keep the disk busy.
-    func eject(_ volume: URL, name: String) {
+    /// `attempts`: after closing programs, a few tries a second apart let the last of them
+    /// finish leaving the disk.
+    func eject(_ volume: URL, name: String, attempts: Int = 1) {
         let volumePath = volume.standardizedFileURL.path
         if let current = folder?.standardizedFileURL.path,
            current == volumePath || current.hasPrefix(volumePath + "/") {
@@ -608,15 +610,20 @@ final class SearchModel {
             var failure: String?
             var holders: [DiskHolder] = []
             let image = SearchModel.diskImageDevice(mountedAt: volume)
-            do {
-                try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
-                // A disk image (.dmg) is only unmounted by that call; Finder also releases the
-                // image itself, so it does not stay attached until the next restart.
-                if let image { SearchModel.run("/usr/bin/hdiutil", ["detach", image, "-quiet"]) }
-            } catch {
-                failure = error.localizedDescription
-                holders = DiskHolder.using(volume)
+            for attempt in 1...max(attempts, 1) {
+                do {
+                    try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
+                    // A disk image (.dmg) is only unmounted by that call; Finder also releases
+                    // the image itself, so it does not stay attached until the next restart.
+                    if let image { SearchModel.run("/usr/bin/hdiutil", ["detach", image, "-quiet"]) }
+                    failure = nil
+                    break
+                } catch {
+                    failure = error.localizedDescription
+                    if attempt < attempts { try? await Task.sleep(for: .seconds(1)) }
+                }
             }
+            if failure != nil { holders = DiskHolder.using(volume) }
             await self?.finishEject(name: name, failure: failure, volume: volume, holders: holders)
         }
     }
@@ -655,7 +662,7 @@ final class SearchModel {
         guard let failure else { return }
         // In use: show who, and offer to close them and eject.
         if let volume, !holders.isEmpty {
-            sheet = .diskBusy(volume, name, holders)
+            sheet = .diskBusy(volume, name, holders, refused: false)
         } else {
             Dialogs.ejectFailed(name: name, reason: failure)
         }
@@ -663,17 +670,26 @@ final class SearchModel {
 
     /// "Fechar todos e ejetar": asks each program to quit, waits for them (an app may first ask
     /// to save a document — up to two minutes), then ejects.
-    func closeAllAndEject(_ volume: URL, name: String, holders: [DiskHolder]) {
+    func closeAllAndEject(_ volume: URL, name: String, holders: [DiskHolder], force: Bool = false) {
         sheet = nil
         let closable = holders.filter { !$0.isSystem }
-        closable.forEach { $0.close() }
+        closable.forEach { force ? $0.forceClose() : $0.close() }
         busy = String(localized: "Esperando os programas fecharem para ejetar “\(name)”…")
         Task {
-            for _ in 0..<240 where closable.contains(where: \.isRunning) {
+            // Apps may first ask to save a document: give them up to two minutes. Terminal
+            // programs either stop at once or not at all.
+            let patience = closable.contains(where: \.isApp) ? 240 : 10
+            for _ in 0..<patience where closable.contains(where: \.isRunning) {
                 try? await Task.sleep(for: .milliseconds(500))
             }
             busy = nil
-            eject(volume, name: name)
+            let stubborn = closable.filter(\.isRunning)
+            if !stubborn.isEmpty && !force {
+                // Some did not close the normal way: say which, and offer to force them.
+                sheet = .diskBusy(volume, name, stubborn, refused: true)
+            } else {
+                eject(volume, name: name, attempts: 4)
+            }
         }
     }
 

@@ -374,6 +374,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Run straight from `swift run` (no .app bundle) it would start as a background process.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        // Test scripts: each line out at once, so nothing is lost if the app is stopped.
+        if CommandLine.arguments.contains("--roteiro") { setvbuf(stdout, nil, _IOLBF, 0) }
         hideHelpSearch()
         Clipboard.shared.start()
         // Test switch to measure the app without the tag watcher.

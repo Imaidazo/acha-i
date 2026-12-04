@@ -37,8 +37,8 @@ struct ContentView: View {
                 }
                 Section("Discos") {
                     ForEach(volumes.filter { !$0.isEjectable || showExternal }) {
-                        FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop, onEject: model.eject,
-                                      expandedSet: $model.treeExpanded)
+                        FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop,
+                                      onEject: { model.eject($0, name: $1) }, expandedSet: $model.treeExpanded)
                     }
                     if showICloud, let iCloud = FolderNode.iCloudDrive() {
                         FolderTreeRow(node: iCloud, onClick: clickedInTree, onDrop: model.drop,
@@ -52,46 +52,8 @@ struct ContentView: View {
                         .dropDestination(for: URL.self) { urls, _ in model.airDrop(urls); return true }
                     }
                 }
-                if showTags {
-                    Section {
-                        if !TagWatcher.shared.building.isEmpty {
-                            HStack(spacing: 6) {
-                                ProgressView().controlSize(.mini)
-                                Text("Preparando o índice…").font(.caption).foregroundStyle(.secondary)
-                            }
-                            .help("Na primeira vez o Acha.i lê os discos para anotar onde estão os arquivos com etiqueta. Depois, a busca por etiqueta é instantânea.")
-                        }
-                        ForEach(TagCatalog.sidebar) { tag in
-                            HStack(spacing: 8) {
-                                TagDots(tags: [tag.name])
-                                Text(verbatim: tag.title)
-                            }
-                            .contentShape(.rect)
-                            .simultaneousGesture(TapGesture().onEnded { model.findTagged(tag.name) })
-                            // Files dropped on a tag get it, as in Finder.
-                            .dropDestination(for: URL.self) { urls, _ in model.addTag(tag.name, to: urls); return true }
-                        }
-                    } header: {
-                        Text("Etiquetas")
-                    }
-                }
-                if showTrash {
-                Section("Locais") {
-                    HStack {
-                        Label("Lixeira", systemImage: "trash")
-                            .contentShape(.rect)
-                            .simultaneousGesture(TapGesture().onEnded { clickedInTree(trashNode) })
-                        Spacer()
-                        Button("Limpar", action: model.emptyTrash)
-                            .buttonStyle(.borderless)
-                            .controlSize(.small)
-                            .help("Apagar de vez tudo o que está na Lixeira (pede confirmação)")
-                    }
-                    .tag(trashNode)
-                    // Dropping on the Trash sends there.
-                    .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: Trash.home) }
-                }
-                }
+                if showTags { tagsSection }
+                if showTrash { trashSection }
             }
             .onChange(of: model.folder) { _, folder in
                 guard let folder else { return }
@@ -174,11 +136,11 @@ struct ContentView: View {
                           placeholder: String(localized: "Nome da pasta, por exemplo Documentos")) {
                     model.goTo(path: $0)
                 } onCancel: { model.sheet = nil }
-            case .diskBusy(let volume, let name, let holders):
-                BusyDiskSheet(volumeName: name, holders: holders) {
+            case .diskBusy(let volume, let name, let holders, let refused):
+                BusyDiskSheet(volumeName: name, holders: holders, refused: refused) {
                     model.sheet = nil
                 } onCloseAll: {
-                    model.closeAllAndEject(volume, name: name, holders: holders)
+                    model.closeAllAndEject(volume, name: name, holders: holders, force: refused)
                 }
             case .network:
                 NetworkSheet { address in
@@ -223,6 +185,50 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             .help("Ícones (⌘1), Lista (⌘2) ou Colunas com pré-visualização (⌘3)")
+        }
+    }
+
+    // The sidebar is split in parts: in one piece it grew too big for the compiler to check.
+
+    private var tagsSection: some View {
+        Section {
+            if !TagWatcher.shared.building.isEmpty {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Preparando o índice…").font(.caption).foregroundStyle(.secondary)
+                }
+                .help("Na primeira vez o Acha.i lê os discos para anotar onde estão os arquivos com etiqueta. Depois, a busca por etiqueta é instantânea.")
+            }
+            ForEach(TagCatalog.sidebar) { tag in
+                HStack(spacing: 8) {
+                    TagDots(tags: [tag.name])
+                    Text(verbatim: tag.title)
+                }
+                .contentShape(.rect)
+                .simultaneousGesture(TapGesture().onEnded { model.findTagged(tag.name) })
+                // Files dropped on a tag get it, as in Finder.
+                .dropDestination(for: URL.self) { urls, _ in model.addTag(tag.name, to: urls); return true }
+            }
+        } header: {
+            Text("Etiquetas")
+        }
+    }
+
+    private var trashSection: some View {
+        Section("Locais") {
+            HStack {
+                Label("Lixeira", systemImage: "trash")
+                    .contentShape(.rect)
+                    .simultaneousGesture(TapGesture().onEnded { clickedInTree(trashNode) })
+                Spacer()
+                Button("Limpar", action: model.emptyTrash)
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .help("Apagar de vez tudo o que está na Lixeira (pede confirmação)")
+            }
+            .tag(trashNode)
+            // Dropping on the Trash sends there.
+            .dropDestination(for: URL.self) { urls, _ in model.drop(urls, into: Trash.home) }
         }
     }
 
@@ -394,10 +400,10 @@ struct ContentView: View {
                 case "ejetar": if let v = volumes.first(where: { $0.name == arg }) { model.eject(v.url, name: v.name) }
                 case "ocupantes": // ocupantes:<disco> — prints who uses that disk
                     if let v = volumes.first(where: { $0.name == arg }) {
-                        print("ocupantes:", DiskHolder.using(v.url).map { "\($0.name) [\($0.isApp ? "app" : $0.isSystem ? "sistema" : "terminal")]" })
+                        print("ocupantes:", DiskHolder.using(v.url).map { "\($0.name) [\($0.isApp ? "app" : $0.isSystem ? "sistema" : "terminal")\($0.hostApp.map { " em " + $0 } ?? "")]" })
                     }
                 case "fechar-e-ejetar": // answers the in-use window with "Fechar todos e ejetar"
-                    if case .diskBusy(let v, let n, let h) = model.sheet { model.closeAllAndEject(v, name: n, holders: h) }
+                    if case .diskBusy(let v, let n, let h, let r) = model.sheet { model.closeAllAndEject(v, name: n, holders: h, force: r) }
                 case "clicar": TestClicks.click(rowNamed: arg, in: model)  // a real mouse click on that row
                 case "clique-duplo": TestClicks.click(rowNamed: arg, in: model, double: true)
                 case "esperar": try? await Task.sleep(for: .seconds(Double(arg) ?? 5))
