@@ -53,7 +53,14 @@ struct ContentView: View {
                     }
                 }
                 if showTags {
-                    Section("Etiquetas") {
+                    Section {
+                        if !TagWatcher.shared.building.isEmpty {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.mini)
+                                Text("Preparando o índice…").font(.caption).foregroundStyle(.secondary)
+                            }
+                            .help("Na primeira vez o Acha.i lê os discos para anotar onde estão os arquivos com etiqueta. Depois, a busca por etiqueta é instantânea.")
+                        }
                         ForEach(TagCatalog.sidebar) { tag in
                             HStack(spacing: 8) {
                                 TagDots(tags: [tag.name])
@@ -64,6 +71,8 @@ struct ContentView: View {
                             // Files dropped on a tag get it, as in Finder.
                             .dropDestination(for: URL.self) { urls, _ in model.addTag(tag.name, to: urls); return true }
                         }
+                    } header: {
+                        Text("Etiquetas")
                     }
                 }
                 if showTrash {
@@ -102,6 +111,7 @@ struct ContentView: View {
             }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
                 volumes = FolderNode.volumes()
+                TagWatcher.shared.start()
             }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
                 volumes = FolderNode.volumes()
@@ -326,6 +336,7 @@ struct ContentView: View {
                         rep.size = NSSize(width: 20 * dots.count, height: 20)
                         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
                     }
+                case "indice": print("índice pronto:", TagWatcher.shared.ready, "· lendo:", TagWatcher.shared.building.map { URL(fileURLWithPath: $0).lastPathComponent })
                 case "linhas": print("linhas:", model.rows.map { $0.name + ($0.tags.isEmpty ? "" : " " + $0.tags.description) })
                 case "area": openWindow(id: "area")
                 case "historico": // prints the clipboard history (newest first)

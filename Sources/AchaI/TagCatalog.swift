@@ -90,7 +90,14 @@ final class TagStore {
     }
 
     func learn(_ url: URL) {
+        let before = index
         index.learn(url.path, tags: Tags.of(url))
+        if before != index { scheduleSave() }
+    }
+
+    /// A full reading of `root` (see TagWatcher).
+    func rebuild(under root: URL, with found: [String: [String]]) {
+        index.rebuild(under: root.path, with: found)
         scheduleSave()
     }
 
@@ -104,11 +111,13 @@ final class TagStore {
         scheduleSave()
     }
 
+    /// At most once a second, never postponed by a steady stream of changes.
     private func scheduleSave() {
-        pendingSave?.cancel()
+        guard pendingSave == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.index.save(to: self.file)
+            self.pendingSave = nil
         }
         pendingSave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)

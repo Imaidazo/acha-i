@@ -4,6 +4,7 @@ import AppKit
 @MainActor
 enum Dialogs {
     static func inform(_ text: String) {
+        if autoConfirm { print("aviso:", text); return }
         let alert = NSAlert()
         alert.messageText = text
         alert.runModal()

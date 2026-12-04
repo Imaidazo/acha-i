@@ -376,6 +376,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         hideHelpSearch()
         Clipboard.shared.start()
+        TagWatcher.shared.start()
         scheduleSnapshotIfAsked()
     }
 

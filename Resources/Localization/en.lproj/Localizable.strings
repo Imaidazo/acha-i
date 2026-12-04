@@ -3,7 +3,6 @@
 "%@ cópias foram para a Lixeira." = "%@ copies were moved to the Trash.";
 "%@ e mais %@" = "%1$@ and %2$@ more";
 "%@ em disco · %@ itens" = "%1$@ on disk · %2$@ items";
-"%@ encontrados na hora pelo índice; conferindo o disco…" = "%@ found at once from the index; checking the disk…";
 "%@ grupos iguais · %@ arquivos · %@ a liberar · %@ s" = "%1$@ groups of identical files · %2$@ files · %3$@ to free · %4$@ s";
 "%@ itens selecionados" = "%@ items selected";
 "%@ itens" = "%@ items";
@@ -155,6 +154,7 @@
 "Mover para a Lixeira" = "Move to Trash";
 "Mover para…" = "Move to…";
 "Mover" = "Move";
+"Na primeira vez o Acha.i lê os discos para anotar onde estão os arquivos com etiqueta. Depois, a busca por etiqueta é instantânea." = "The first time, Acha.i reads the disks to note where the tagged files are. After that, searching by tag is instant.";
 "Nada copiado ainda. Os arquivos que você copiar ou recortar, aqui ou em outros apps, aparecem nesta lista." = "Nothing copied yet. Files you copy or cut, here or in other apps, show up in this list.";
 "Navegar" = "Browsing";
 "Nenhum arquivo duplicado · comparou %@ arquivos em %@ s" = "No duplicate files · compared %1$@ files in %2$@ s";
@@ -171,6 +171,7 @@
 "Não foi possível concluir com %@ itens." = "Couldn’t finish with %@ items.";
 "Não foi possível concluir com “%@”." = "Couldn’t finish with “%@”.";
 "Não foi possível ejetar “%@”." = "Couldn’t eject “%@”.";
+"Não há arquivos com a etiqueta “%@”." = "There are no files tagged “%@”.";
 "Não" = "No";
 "O Acha.i não usa a internet, não cria índice e não coleta dados de uso." = "Acha.i does not use the network, builds no index and collects no usage data.";
 "O botão direito oferece Abrir com, Informações, Duplicar, Comprimir, Compartilhar, Copiar para e Mover para." = "Right-click offers Open With, Get Info, Duplicate, Compress, Share, Copy to and Move to.";
@@ -178,6 +179,7 @@
 "O histórico está desligado em Ajustes › Avançado." = "History is turned off in Settings › Advanced.";
 "O nome não pode ficar vazio." = "The name can’t be empty.";
 "O nome não pode ter “/”." = "The name can’t contain “/”.";
+"O índice de etiquetas ainda está sendo preparado; desta vez a busca percorre o disco…" = "The tag index is still being prepared; this time the search reads the disk…";
 "Ocultar barra de caminho" = "Hide Path Bar";
 "Ocultar barra de estado" = "Hide Status Bar";
 "Oculto" = "Hidden";
@@ -192,12 +194,12 @@
 "Pastas recentes" = "Recent Folders";
 "Permissão" = "Permission";
 "Permissões" = "Permissions";
+"Preparando o índice…" = "Preparing the index…";
 "Privacidade" = "Privacy";
 "Procura também em pastas ocultas, do sistema, dentro de apps e de programação" = "Also searches hidden, system, app-bundle and developer folders";
 "Procurando %@… %lld encontrados" = "Searching %1$@… %2$lld found";
 "Procurando a pasta “%@”…" = "Looking for the folder “%@”…";
 "Procurando computadores na rede…" = "Looking for computers on the network…";
-"Procurando o que tem a etiqueta “%@”…" = "Looking for items tagged “%@”…";
 "Procurar duplicados" = "Find Duplicates";
 "Procurar" = "Searching";
 "Proprietário" = "Owner";

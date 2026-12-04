@@ -37,4 +37,12 @@ import Testing
         i.save(to: file)
         #expect(TagIndex.load(from: file) == i)
     }
+
+    @Test func rebuildReplacesOnlyUnderTheRoot() {
+        var i = TagIndex()
+        i.learn("/Users/x/velho.pdf", tags: ["Red"])        // no longer tagged on disk
+        i.learn("/Volumes/Ext/foto.jpg", tags: ["Red"])     // another disk: untouched
+        i.rebuild(under: "/Users/x", with: ["/Users/x/novo.pdf": ["Red"], "/Users/x/sem.txt": []])
+        #expect(i.paths(for: "Red") == ["/Users/x/novo.pdf", "/Volumes/Ext/foto.jpg"])
+    }
 }

@@ -524,10 +524,31 @@ final class SearchModel {
         if !missing.isEmpty { toggleTag(tag, on: missing) }
     }
 
-    /// A tag in the sidebar: everything carrying it, in the home folder and on the other disks.
-    /// What the tag index knows shows at once (each one checked on disk first); a scan of the
-    /// disks then adds files tagged by other apps, such as Finder, and teaches them to the index.
+    /// A tag in the sidebar. Once the tag index is complete (TagWatcher), it alone answers, at
+    /// once: each file it lists is checked on disk; none means none anywhere. Until then (the
+    /// first reading of the disks is still running) the disks are searched as before.
     func findTagged(_ tag: String) {
+        let title = TagCatalog.title(of: tag)
+        let known = TagStore.shared.index.paths(for: tag)
+            .map { URL(fileURLWithPath: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) && Tags.has(tag, $0) && !Trash.contains($0) }
+        if TagWatcher.shared.ready {
+            guard !known.isEmpty else {
+                Dialogs.inform(String(localized: "Não há arquivos com a etiqueta “\(title)”."))
+                return
+            }
+            cancelRunning()
+            generation += 1
+            selection = []
+            isSearchResult = true
+            lastPattern = title
+            examined = known.count
+            unreadable = 0
+            wasStopped = false
+            elapsed = 0
+            rows = sorted(known.map(Row.init(url:)), sortOrder)
+            return
+        }
         cancelRunning()
         generation += 1
         let gen = generation
@@ -536,15 +557,10 @@ final class SearchModel {
         unreadable = 0
         wasStopped = false
         isSearchResult = true
-        lastPattern = TagCatalog.title(of: tag)
-        let known = TagStore.shared.index.paths(for: tag)
-            .map { URL(fileURLWithPath: $0) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) && Tags.has(tag, $0) && !Trash.contains($0) }
+        lastPattern = title
         rows = sorted(known.map(Row.init(url:)), sortOrder)
         searching = true
-        progressText = known.isEmpty
-            ? String(localized: "Procurando o que tem a etiqueta “\(TagCatalog.title(of: tag))”…")
-            : String(localized: "\(known.count.formatted()) encontrados na hora pelo índice; conferindo o disco…")
+        progressText = String(localized: "O índice de etiquetas ainda está sendo preparado; desta vez a busca percorre o disco…")
         let roots = [FileManager.default.homeDirectoryForCurrentUser] + FolderNode.volumes().map(\.url).filter { $0.path != "/" }
         let options = ScanOptions(includeSystem: includeSystem, tag: tag)
         let start = Date()

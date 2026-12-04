@@ -45,4 +45,15 @@ import Testing
         }
         #expect(found == ["contrato.pdf"])
     }
+
+    @Test func scanCanReadEveryTagAtOnce() throws {
+        let root = try folder(["a.txt", "sub/b.txt", "c.txt"]); defer { try? fm.removeItem(at: root) }
+        try Tags.set(["Red", "Trabalho"], on: root.appendingPathComponent("a.txt"))
+        try Tags.set(["Blue"], on: root.appendingPathComponent("sub/b.txt"))
+        var tagged: [String: [String]] = [:]
+        Scanner.scan(root: root, pattern: Pattern("*")!, options: ScanOptions(readTags: true)) {
+            if !$0.tags.isEmpty { tagged[$0.url.lastPathComponent] = $0.tags }
+        }
+        #expect(tagged == ["a.txt": ["Red", "Trabalho"], "b.txt": ["Blue"]])
+    }
 }

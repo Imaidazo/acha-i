@@ -6,14 +6,17 @@ public struct Match: Sendable, Hashable {
     public let isDirectory: Bool
     public let size: Int64?
     public let modified: Date?
+    /// Finder tags, filled in when the scan was asked to read them.
+    public var tags: [String] = []
 
     public var name: String { url.lastPathComponent }
 
-    public init(url: URL, isDirectory: Bool, size: Int64?, modified: Date?) {
+    public init(url: URL, isDirectory: Bool, size: Int64?, modified: Date?, tags: [String] = []) {
         self.url = url
         self.isDirectory = isDirectory
         self.size = size
         self.modified = modified
+        self.tags = tags
     }
 }
 
@@ -23,10 +26,13 @@ public struct ScanOptions: Sendable {
     public var includeSystem: Bool
     /// Only items carrying this Finder tag (case and accents ignored).
     public var tag: String?
+    /// Fill in each match's tags (read along with each folder's listing).
+    public var readTags: Bool
 
-    public init(includeSystem: Bool = false, tag: String? = nil) {
+    public init(includeSystem: Bool = false, tag: String? = nil, readTags: Bool = false) {
         self.includeSystem = includeSystem
         self.tag = tag
+        self.readTags = readTags
     }
 }
 
@@ -72,7 +78,7 @@ public enum Scanner {
         var stats = ScanStats()
         var keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isHiddenKey]
         // Read together with the listing of each folder, not file by file.
-        if options.tag != nil { keys.append(.tagNamesKey) }
+        if options.tag != nil || options.readTags { keys.append(.tagNamesKey) }
         var enumOptions: FileManager.DirectoryEnumerationOptions = []
         if !options.includeSystem {
             enumOptions.insert(.skipsHiddenFiles)
@@ -117,7 +123,8 @@ public enum Scanner {
                     url: url,
                     isDirectory: isDirectory && !(values?.isPackage ?? false),
                     size: extra?.fileSize.map(Int64.init),
-                    modified: extra?.contentModificationDate
+                    modified: extra?.contentModificationDate,
+                    tags: options.readTags ? values?.tagNames ?? [] : []
                 ))
             }
         }

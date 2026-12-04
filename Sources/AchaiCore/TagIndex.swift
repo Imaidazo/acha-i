@@ -44,6 +44,13 @@ public struct TagIndex: Codable, Sendable, Equatable {
         }
     }
 
+    /// A full scan of `root` is the truth for everything under it: entries there are replaced
+    /// by what the scan found (path → tags).
+    public mutating func rebuild(under root: String, with found: [String: [String]]) {
+        forget(root)
+        for (path, tags) in found where !tags.isEmpty { learn(path, tags: tags) }
+    }
+
     public static func load(from file: URL) -> TagIndex {
         guard let data = try? Data(contentsOf: file),
               let index = try? JSONDecoder().decode(TagIndex.self, from: data) else { return TagIndex() }
