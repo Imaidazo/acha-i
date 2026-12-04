@@ -397,6 +397,10 @@ struct ContentView: View {
                     }
                 case "ir-para": model.sheet = .goToFolder; if let e = model.goTo(path: arg) { print("ir-para:", e) }
                 case "barras": model.showPathBar.toggle(); model.showStatusBar.toggle()
+                case "arvore-estado":
+                    for v in volumes where model.treeExpanded.contains(v.url) {
+                        print("árvore:", v.name, v.children.map { "\($0.count) pastas" } ?? "carregando")
+                    }
                 case "ejetar": if let v = volumes.first(where: { $0.name == arg }) { model.eject(v.url, name: v.name) }
                 case "ocupantes": // ocupantes:<disco> — prints who uses that disk
                     if let v = volumes.first(where: { $0.name == arg }) {
@@ -474,7 +478,9 @@ struct FolderTreeRow: View {
             }
             .tag(node)
         }
-        .task(id: isExpanded.wrappedValue) {
+        // Keyed by the node too: when a disk comes or goes the tree gets fresh nodes, and an
+        // open one must read its folders again (otherwise it showed the spinner forever).
+        .task(id: [AnyHashable(ObjectIdentifier(node)), AnyHashable(isExpanded.wrappedValue)]) {
             if isExpanded.wrappedValue { await node.loadChildren() }
         }
     }
