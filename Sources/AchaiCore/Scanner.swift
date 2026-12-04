@@ -66,6 +66,21 @@ public enum Scanner {
                 home + "/Library"].contains(path)
     }
 
+    /// Whether a path lies where a search does not look by default (hidden items, system
+    /// folders, inside packages, developer folders). Used to ignore changes there.
+    public static func isSkippedByDefault(_ path: String) -> Bool {
+        if isSystemPath(path) || otherVolumes.contains(path) { return true }
+        var current = ""
+        for part in path.split(separator: "/").map(String.init) {
+            current += "/" + part
+            if part.hasPrefix(".") || developerFolders.contains(part) || isSystemPath(current)
+                || [".app", ".photoslibrary", ".xcodeproj", ".bundle", ".framework"].contains(where: part.hasSuffix) {
+                return true
+            }
+        }
+        return false
+    }
+
     /// Scans `root` and its subfolders. `onMatch` is called from the calling thread as items
     /// are found. Stops early, with `stats.cancelled`, when the surrounding Task is cancelled.
     @discardableResult

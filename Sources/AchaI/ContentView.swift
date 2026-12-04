@@ -336,6 +336,10 @@ struct ContentView: View {
                         rep.size = NSSize(width: 20 * dots.count, height: 20)
                         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
                     }
+                case "cronometrar-etiqueta": // how long a click on a tag takes to answer
+                    let t0 = Date()
+                    model.findTagged(arg)
+                    print("busca pela etiqueta \(arg): \(Int(Date().timeIntervalSince(t0) * 1000)) ms · índice pronto: \(TagWatcher.shared.ready)")
                 case "indice": print("índice pronto:", TagWatcher.shared.ready, "· lendo:", TagWatcher.shared.building.map { URL(fileURLWithPath: $0).lastPathComponent })
                 case "linhas": print("linhas:", model.rows.map { $0.name + ($0.tags.isEmpty ? "" : " " + $0.tags.description) })
                 case "area": openWindow(id: "area")

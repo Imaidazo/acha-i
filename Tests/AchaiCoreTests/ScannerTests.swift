@@ -82,4 +82,15 @@ import Testing
         #expect(stats.cancelled)
         #expect(stats.examined < 3100)
     }
+
+    @Test func skippedPathsMatchWhatSearchSkips() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        #expect(Scanner.isSkippedByDefault(home + "/Library/Caches/x"))
+        #expect(Scanner.isSkippedByDefault("/Volumes/Ext/proj/node_modules/a.js"))
+        #expect(Scanner.isSkippedByDefault("/Volumes/Ext/proj/.git/HEAD"))
+        #expect(Scanner.isSkippedByDefault(home + "/fala_i_rebuild/android/.gradle/x.bin"))
+        #expect(Scanner.isSkippedByDefault("/Applications/Xcode.app/Contents/Info.plist"))
+        #expect(!Scanner.isSkippedByDefault(home + "/Documents/contrato.pdf"))
+        #expect(!Scanner.isSkippedByDefault("/Volumes/Ext/Fotos/praia.jpg"))
+    }
 }

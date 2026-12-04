@@ -16,8 +16,10 @@ import Observation
 final class TagWatcher {
     static let shared = TagWatcher()
 
-    /// Places being read for the first time (or again).
+    /// Places being read for the first time.
     private(set) var building: Set<String> = []
+    /// Folders being read again after the journal lost track of them.
+    @ObservationIgnored private var rereading: Set<String> = []
     private var indexedRoots: Set<String>
     private var lastEventID: FSEventStreamEventId
     @ObservationIgnored private var stream: FSEventStreamRef?
@@ -37,9 +39,11 @@ final class TagWatcher {
             + FolderNode.volumes().map(\.url).filter { $0.path != "/" }
     }
 
-    /// The index can answer for every place.
+    /// The index can answer for every place: each was read at least once. Later re-readings of
+    /// a part (after the journal lost something) happen behind, without sending searches back
+    /// to the disk.
     var ready: Bool {
-        building.isEmpty && roots.allSatisfy { indexedRoots.contains($0.path) }
+        roots.allSatisfy { indexedRoots.contains($0.path) }
     }
 
     /// At launch and whenever a disk comes or goes.
@@ -68,7 +72,24 @@ final class TagWatcher {
         building.remove(root.path)
         indexedRoots.insert(root.path)
         if lastEventID == 0 || startedAt < lastEventID { lastEventID = startedAt }
-        save()
+        // A finished first reading is worth keeping at once.
+        saveNow()
+    }
+
+    /// Reads one folder again, behind the scenes; the index keeps answering meanwhile.
+    private func reread(_ folder: URL) {
+        guard !rereading.contains(folder.path) else { return }
+        rereading.insert(folder.path)
+        Task.detached(priority: .utility) {
+            var found: [String: [String]] = [:]
+            Scanner.scan(root: folder, pattern: AchaiCore.Pattern("*")!, options: ScanOptions(readTags: true)) {
+                if !$0.tags.isEmpty { found[$0.url.path] = $0.tags }
+            }
+            await MainActor.run {
+                TagStore.shared.rebuild(under: folder, with: found)
+                TagWatcher.shared.rereading.remove(folder.path)
+            }
+        }
     }
 
     // MARK: The journal
@@ -86,9 +107,10 @@ final class TagWatcher {
             let events = (0..<count).map { (list[$0], flags[$0], ids[$0]) }
             MainActor.assumeIsolated { TagWatcher.shared.handle(events) }
         }
-        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
-                                             | kFSEventStreamCreateFlagNoDefer)
-        stream = FSEventStreamCreate(nil, callback, nil, places.map(\.path) as CFArray, since, 1.0, flags)
+        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes)
+        // Changes arrive in batches every 5 s: a tag set in Finder reaches the index within
+        // seconds, and Acha.i stays idle in between (one wake-up per change cost ~1% CPU).
+        stream = FSEventStreamCreate(nil, callback, nil, places.map(\.path) as CFArray, since, 5.0, flags)
         if let stream {
             FSEventStreamSetDispatchQueue(stream, .main)
             FSEventStreamStart(stream)
@@ -101,12 +123,12 @@ final class TagWatcher {
         let touched = UInt32(kFSEventStreamEventFlagItemXattrMod | kFSEventStreamEventFlagItemRenamed
                              | kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved)
         for (path, flags, id) in events {
-            if flags & lost != 0 {
-                // The journal skipped something: read that place again.
-                if let root = roots.first(where: { path == $0.path || path.hasPrefix($0.path + "/") }) {
-                    indexedRoots.remove(root.path)
-                    build(root)
-                }
+            if Scanner.isSkippedByDefault(path) {
+                // Where searches do not look (builds, caches, hidden folders): changes there are
+                // many and never about tagged files the index lists.
+            } else if flags & lost != 0 {
+                // The journal skipped something in this folder: read just this folder again.
+                reread(URL(fileURLWithPath: path))
             } else if flags & touched != 0 {
                 check(URL(fileURLWithPath: path))
             }
@@ -124,8 +146,16 @@ final class TagWatcher {
         }
     }
 
-    /// Saved at most every 2 seconds. (Waiting for 2 quiet seconds never happened: the
-    /// journal hardly ever stops, so nothing was ever saved.)
+    /// Saved at most every 30 seconds, and when Acha.i quits. (Waiting for quiet seconds never
+    /// happened: the journal hardly ever stops.) After a crash, the next launch just re-reads a
+    /// few more seconds of the journal; handling a change twice does no harm.
+    func saveNow() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        Pref.defaults.set(Array(indexedRoots), forKey: TagWatcher.rootsKey)
+        Pref.defaults.set(String(lastEventID), forKey: TagWatcher.eventKey)
+    }
+
     private func save() {
         guard pendingSave == nil else { return }
         let work = DispatchWorkItem {
@@ -134,6 +164,6 @@ final class TagWatcher {
             TagWatcher.shared.pendingSave = nil
         }
         pendingSave = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
     }
 }

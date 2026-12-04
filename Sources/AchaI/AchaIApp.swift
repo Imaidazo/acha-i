@@ -376,7 +376,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         hideHelpSearch()
         Clipboard.shared.start()
-        TagWatcher.shared.start()
+        // Test switch to measure the app without the tag watcher.
+        if !(CommandLine.arguments.contains("--sem-vigia") && CommandLine.arguments.contains("--roteiro")) {
+            TagWatcher.shared.start()
+        }
         scheduleSnapshotIfAsked()
     }
 
@@ -486,6 +489,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(DockItem(String(localized: "Buscar"), Windows.focusSearch))
         menu.addItem(DockItem(String(localized: "Ir para a pasta…"), Windows.goToFolder))
         return menu
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        TagWatcher.shared.saveNow()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
