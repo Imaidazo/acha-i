@@ -82,6 +82,10 @@ struct MenuCommands: Commands {
             Button("Comprimir") { model?.compress() }
             Divider()
             ShareMenu(urls: model?.selectedRows().map(\.url) ?? [])
+            if let model {
+                TagMenu(model: model, urls: model.selectedRows().map(\.url))
+                    .disabled(model.selection.isEmpty)
+            }
             Divider()
             Button("Procurar duplicados") { model?.findDuplicates() }
                 .keyboardShortcut("d", modifiers: [.command, .shift, .option])
@@ -432,7 +436,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         func menuLines(_ menu: NSMenu, _ depth: Int) {
             for item in menu.items where !item.isSeparatorItem {
                 let key = item.keyEquivalent.isEmpty ? "" : "  [\(item.keyEquivalentModifierMask.rawValue)+\(item.keyEquivalent)]"
-                report += String(repeating: "  ", count: depth) + item.title + key + (item.isEnabled ? "" : "  (desativado)") + "\n"
+                let picture = item.image.map { $0.isTemplate ? "  (ícone de uma cor)" : "  (ícone colorido)" } ?? ""
+                report += String(repeating: "  ", count: depth) + item.title + key + (item.isEnabled ? "" : "  (desativado)") + picture + "\n"
                 if let sub = item.submenu, depth < 2 { menuLines(sub, depth + 1) }
             }
         }

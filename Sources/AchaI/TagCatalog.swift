@@ -64,6 +64,88 @@ enum TagCatalog {
     }
 }
 
+/// The tag index of this Mac (see TagIndex), kept in Application Support and saved a moment
+/// after the last change.
+@MainActor
+final class TagStore {
+    static let shared = TagStore()
+    private(set) var index: TagIndex
+    private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Acha.i/etiquetas.json")
+    private var pendingSave: DispatchWorkItem?
+
+    private init() {
+        index = TagIndex.load(from: file)
+    }
+
+    /// Rows just read from disk: their tags are the truth now.
+    func learn(_ rows: [Row]) {
+        var changed = false
+        for row in rows where !Trash.contains(row.url) {
+            let before = index
+            index.learn(row.url.path, tags: row.tags)
+            changed = changed || before != index
+        }
+        if changed { scheduleSave() }
+    }
+
+    func learn(_ url: URL) {
+        index.learn(url.path, tags: Tags.of(url))
+        scheduleSave()
+    }
+
+    func move(_ old: URL, to new: URL) {
+        index.move(old.path, to: new.path)
+        scheduleSave()
+    }
+
+    func forget(_ url: URL) {
+        index.forget(url.path)
+        scheduleSave()
+    }
+
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.index.save(to: self.file)
+        }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+}
+
+/// A colored dot for menus. Menus draw plain symbols in one color: this is a picture marked
+/// as non-template, so it keeps its color (with a check when every selected item has the tag).
+@MainActor
+func tagDotImage(_ color: Color?, checked: Bool) -> NSImage {
+    let size = NSSize(width: 14, height: 14)
+    let image = NSImage(size: size, flipped: false) { rect in
+        let dot = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+        if let color {
+            NSColor(color).setFill()
+            dot.fill()
+        } else {
+            NSColor.secondaryLabelColor.setStroke()
+            dot.lineWidth = 1.2
+            dot.stroke()
+        }
+        if checked {
+            let check = NSBezierPath()
+            check.lineWidth = 1.8
+            check.lineCapStyle = .round
+            check.move(to: NSPoint(x: 4, y: 7))
+            check.line(to: NSPoint(x: 6.2, y: 4.6))
+            check.line(to: NSPoint(x: 10, y: 9.4))
+            (color == nil ? NSColor.labelColor : NSColor.white).setStroke()
+            check.stroke()
+        }
+        return true
+    }
+    image.isTemplate = false
+    return image
+}
+
 /// The colored dots after a name.
 struct TagDots: View {
     let tags: [String]
@@ -99,8 +181,7 @@ struct TagMenu: View {
                     Label {
                         Text(verbatim: tag.title)
                     } icon: {
-                        Image(systemName: all ? "checkmark.circle.fill" : "circle.fill")
-                            .foregroundStyle(tag.color ?? .secondary)
+                        Image(nsImage: tagDotImage(tag.color, checked: all))
                     }
                 }
             }

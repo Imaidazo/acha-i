@@ -3,6 +3,7 @@
 "%@ cópias foram para a Lixeira." = "%@ copies were moved to the Trash.";
 "%@ e mais %@" = "%1$@ and %2$@ more";
 "%@ em disco · %@ itens" = "%1$@ on disk · %2$@ items";
+"%@ encontrados na hora pelo índice; conferindo o disco…" = "%@ found at once from the index; checking the disk…";
 "%@ grupos iguais · %@ arquivos · %@ a liberar · %@ s" = "%1$@ groups of identical files · %2$@ files · %3$@ to free · %4$@ s";
 "%@ itens selecionados" = "%@ items selected";
 "%@ itens" = "%@ items";

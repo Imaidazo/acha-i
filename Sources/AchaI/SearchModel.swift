@@ -438,6 +438,7 @@ final class SearchModel {
             do {
                 restored = try FileOps.putBack(url, to: original)
                 TrashLog.standard.forget(url)
+                if let restored { TagStore.shared.learn(restored) }
             } catch {
                 failed.append((url, error.localizedDescription))
             }
@@ -513,6 +514,7 @@ final class SearchModel {
             Dialogs.reportFailures(urls.map { ($0, error.localizedDescription) })
         }
         for i in rows.indices where urls.contains(rows[i].url) { rows[i].tags = Tags.of(rows[i].url) }
+        urls.forEach(TagStore.shared.learn)
         refreshToken += 1
     }
 
@@ -522,25 +524,31 @@ final class SearchModel {
         if !missing.isEmpty { toggleTag(tag, on: missing) }
     }
 
-    /// A tag in the sidebar: everything carrying it, in the home folder and on the other disks,
-    /// read from the disk itself (Finder asks the Spotlight index, which can be missing things).
+    /// A tag in the sidebar: everything carrying it, in the home folder and on the other disks.
+    /// What the tag index knows shows at once (each one checked on disk first); a scan of the
+    /// disks then adds files tagged by other apps, such as Finder, and teaches them to the index.
     func findTagged(_ tag: String) {
         cancelRunning()
         generation += 1
         let gen = generation
-        rows = []
         selection = []
         examined = 0
         unreadable = 0
         wasStopped = false
-        searching = true
         isSearchResult = true
-        lastPattern = tag
-        progressText = String(localized: "Procurando o que tem a etiqueta “\(tag)”…")
+        lastPattern = TagCatalog.title(of: tag)
+        let known = TagStore.shared.index.paths(for: tag)
+            .map { URL(fileURLWithPath: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) && Tags.has(tag, $0) && !Trash.contains($0) }
+        rows = sorted(known.map(Row.init(url:)), sortOrder)
+        searching = true
+        progressText = known.isEmpty
+            ? String(localized: "Procurando o que tem a etiqueta “\(TagCatalog.title(of: tag))”…")
+            : String(localized: "\(known.count.formatted()) encontrados na hora pelo índice; conferindo o disco…")
         let roots = [FileManager.default.homeDirectoryForCurrentUser] + FolderNode.volumes().map(\.url).filter { $0.path != "/" }
         let options = ScanOptions(includeSystem: includeSystem, tag: tag)
         let start = Date()
-        task = Task.detached(priority: .userInitiated) { [weak self] in
+        task = Task.detached(priority: .utility) { [weak self] in
             var found: [Row] = []
             var stats = ScanStats()
             for root in roots where !Task.isCancelled {
@@ -550,7 +558,7 @@ final class SearchModel {
                 stats.cancelled = stats.cancelled || s.cancelled
             }
             let elapsed = Date().timeIntervalSince(start)
-            await self?.finish(found, stats: stats, elapsed: elapsed, gen: gen)
+            await self?.finish(found.filter { !Trash.contains($0.url) }, stats: stats, elapsed: elapsed, gen: gen)
         }
     }
 
@@ -836,6 +844,7 @@ final class SearchModel {
     func rename(_ url: URL, to name: String) -> String? {
         do {
             let renamed = try FileOps.rename(url, to: name)
+            TagStore.shared.move(url, to: renamed)
             sheet = nil
             if isSearchResult {
                 if let i = rows.firstIndex(where: { $0.url == url }) { rows[i] = Row(url: renamed) }
@@ -912,6 +921,13 @@ final class SearchModel {
 
     private func finishOperation(_ outcome: FileOps.Outcome, removing: Bool, select: URL? = nil) {
         busy = nil
+        // The tag index follows: moved items keep their tags at the new place, copies carry
+        // them too, and what went to the Trash is no longer listed under its tags.
+        for (source, destination) in outcome.done {
+            if Trash.contains(destination) { TagStore.shared.forget(source) }
+            else if removing { TagStore.shared.move(source, to: destination) }
+            else { TagStore.shared.learn(destination) }
+        }
         if isSearchResult {
             // Results stay; items that left their place are dropped from the list.
             if removing {
@@ -986,6 +1002,7 @@ final class SearchModel {
     private func show(_ listed: [Row], gen: Int) {
         guard gen == generation else { return }
         rows = listed
+        TagStore.shared.learn(listed)
         // Columns select items deeper than this list: keep whatever still exists.
         selection = selection.filter { FileManager.default.fileExists(atPath: $0.path) }
         columnPath = columnPath.prefix { FileManager.default.fileExists(atPath: $0.path) }.map { $0 }
@@ -1040,7 +1057,10 @@ final class SearchModel {
     private func finish(_ more: [Row], stats: ScanStats, elapsed: TimeInterval, gen: Int) {
         guard gen == generation else { return }
         progressText = nil
-        rows.append(contentsOf: more)
+        // Tag search: files already listed from the index are not added twice.
+        let shown = Set(rows.map(\.url))
+        rows.append(contentsOf: more.filter { !shown.contains($0.url) })
+        TagStore.shared.learn(rows)
         // Sorting once at the end keeps the list stable while it is still filling.
         rows = sorted(rows, sortOrder)
         examined = stats.examined

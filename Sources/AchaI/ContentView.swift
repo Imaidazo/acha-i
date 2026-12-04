@@ -314,6 +314,18 @@ struct ContentView: View {
                     model.toggleTag(arg, on: model.selectedRows().map(\.url))
                 case "buscar-etiqueta": model.findTagged(arg)
                 case "estado": print("seleção:", model.selection.map(\.lastPathComponent), "· janelinha:", model.sheet.map { "\($0.id)" } ?? "nenhuma")
+                case "pontos": // pontos:<png> — the menu's tag dots, unchecked and checked, drawn side by side
+                    let dots = TagCatalog.all.flatMap { [tagDotImage($0.color, checked: false), tagDotImage($0.color, checked: true)] }
+                    print("ícones coloridos (não de uma cor só):", dots.allSatisfy { !$0.isTemplate })
+                    let sheet = NSImage(size: NSSize(width: 20 * dots.count, height: 20), flipped: false) { _ in
+                        NSColor.white.setFill(); NSBezierPath(rect: NSRect(x: 0, y: 0, width: 20 * dots.count, height: 20)).fill()
+                        for (i, dot) in dots.enumerated() { dot.draw(in: NSRect(x: 20 * i + 3, y: 3, width: 14, height: 14)) }
+                        return true
+                    }
+                    if let tiff = sheet.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                        rep.size = NSSize(width: 20 * dots.count, height: 20)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+                    }
                 case "linhas": print("linhas:", model.rows.map { $0.name + ($0.tags.isEmpty ? "" : " " + $0.tags.description) })
                 case "area": openWindow(id: "area")
                 case "historico": // prints the clipboard history (newest first)
