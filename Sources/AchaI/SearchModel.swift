@@ -168,6 +168,7 @@ final class SearchModel {
     private(set) var progressText: String?
     private(set) var examined = 0
     private(set) var unreadable = 0
+    private(set) var unreadablePaths: [String] = []
     private(set) var elapsed: TimeInterval = 0
     private(set) var wasStopped = false
     /// The pattern that produced `rows`, shown in the status line.
@@ -546,6 +547,7 @@ final class SearchModel {
             lastPattern = title
             examined = known.count
             unreadable = 0
+            unreadablePaths = []
             wasStopped = false
             elapsed = 0
             rows = sorted(known.map(Row.init(url:)), sortOrder)
@@ -557,6 +559,7 @@ final class SearchModel {
         selection = []
         examined = 0
         unreadable = 0
+        unreadablePaths = []
         wasStopped = false
         isSearchResult = true
         lastPattern = title
@@ -573,6 +576,7 @@ final class SearchModel {
                 let s = Scanner.scan(root: root, pattern: AchaiCore.Pattern("*")!, options: options) { found.append(Row($0)) }
                 stats.examined += s.examined
                 stats.unreadable += s.unreadable
+                stats.unreadablePaths += s.unreadablePaths
                 stats.cancelled = stats.cancelled || s.cancelled
             }
             let elapsed = Date().timeIntervalSince(start)
@@ -732,6 +736,7 @@ final class SearchModel {
         columnPath = []
         examined = 0
         unreadable = 0
+        unreadablePaths = []
         wasStopped = false
         searching = true
         isSearchResult = true
@@ -774,6 +779,7 @@ final class SearchModel {
         rows = found
         examined = stats.examined
         unreadable = stats.unreadable
+        unreadablePaths = stats.unreadablePaths
         wasStopped = stats.cancelled
         self.elapsed = elapsed
         progressText = nil
@@ -1104,6 +1110,7 @@ final class SearchModel {
         rows = []
         examined = 0
         unreadable = 0
+        unreadablePaths = []
         elapsed = 0
         wasStopped = false
         searching = true
@@ -1147,6 +1154,7 @@ final class SearchModel {
         rows = sorted(rows, sortOrder)
         examined = stats.examined
         unreadable = stats.unreadable
+        unreadablePaths = stats.unreadablePaths
         wasStopped = stats.cancelled
         self.elapsed = elapsed
         searching = false

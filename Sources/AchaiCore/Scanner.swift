@@ -41,6 +41,8 @@ public struct ScanStats: Sendable {
     public var examined = 0
     /// Folders that could not be read (usually missing Full Disk Access).
     public var unreadable = 0
+    /// Which folders those were.
+    public var unreadablePaths: [String] = []
     public var cancelled = false
 
     public init() {}
@@ -99,12 +101,13 @@ public enum Scanner {
             enumOptions.insert(.skipsHiddenFiles)
             enumOptions.insert(.skipsPackageDescendants)
         }
-        var unreadable = 0
+        var unreadable: [String] = []
         guard let walker = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: keys, options: enumOptions,
-            errorHandler: { _, _ in unreadable += 1; return true }
+            errorHandler: { url, _ in unreadable.append(url.path); return true }
         ) else {
             stats.unreadable = 1
+            stats.unreadablePaths = [root.path]
             return stats
         }
 
@@ -143,7 +146,8 @@ public enum Scanner {
                 ))
             }
         }
-        stats.unreadable = unreadable
+        stats.unreadable = unreadable.count
+        stats.unreadablePaths = unreadable
         return stats
     }
 }

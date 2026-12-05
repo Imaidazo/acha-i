@@ -397,6 +397,7 @@ struct ContentView: View {
                     }
                 case "ir-para": model.sheet = .goToFolder; if let e = model.goTo(path: arg) { print("ir-para:", e) }
                 case "barras": model.showPathBar.toggle(); model.showStatusBar.toggle()
+                case "sem-acesso": print("sem acesso:", model.unreadable, "· buscando:", model.searching, "· achados:", model.rows.count); model.unreadablePaths.forEach { print("  ", $0) }
                 case "arvore-estado":
                     for v in volumes where model.treeExpanded.contains(v.url) {
                         print("árvore:", v.name, v.children.map { "\($0.count) pastas" } ?? "carregando")
