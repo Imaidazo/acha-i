@@ -615,7 +615,17 @@ final class SearchModel {
             navigate(to: FileManager.default.homeDirectoryForCurrentUser)
         }
         busy = String(localized: "Ejetando “\(name)”…")
+        if Dialogs.autoConfirm { print("ejetar pedido:", Date().timeIntervalSince1970) }
         Task.detached(priority: .userInitiated) { [weak self] in
+            // A program of the user's on the disk: say who at once. Asking macOS first made the
+            // window wait ~8 s on a real disk (its refusal is slow) for an answer known in 0.1 s.
+            if attempts == 1 {
+                let holders = DiskHolder.using(volume)
+                if holders.contains(where: { !$0.isSystem }) {
+                    await self?.finishEject(name: name, failure: "", volume: volume, holders: holders)
+                    return
+                }
+            }
             var failure: String?
             var holders: [DiskHolder] = []
             let image = SearchModel.diskImageDevice(mountedAt: volume)
@@ -695,6 +705,7 @@ final class SearchModel {
         }
         // In use: show who, and offer to close them and eject.
         if let volume, !holders.isEmpty {
+            if Dialogs.autoConfirm { print("em uso:", Date().timeIntervalSince1970, holders.map(\.name).joined(separator: ", ")) }
             sheet = .diskBusy(volume, name, holders, refused: false)
         } else {
             Dialogs.ejectFailed(name: name, reason: failure)
