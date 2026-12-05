@@ -93,4 +93,42 @@ import Testing
         #expect(!Scanner.isSkippedByDefault(home + "/Documents/contrato.pdf"))
         #expect(!Scanner.isSkippedByDefault("/Volumes/Ext/Fotos/praia.jpg"))
     }
+
+    @Test func otherAccountsArePrivateExceptTheirPublicFolder() {
+        let home = "/Users/sandra"
+        #expect(Scanner.isOtherAccountPrivate("/Users/gabriel/Desktop", home: home))
+        #expect(Scanner.isOtherAccountPrivate("/Users/gabriel/Library", home: home))
+        #expect(!Scanner.isOtherAccountPrivate("/Users/sandra/Desktop", home: home))
+        #expect(!Scanner.isOtherAccountPrivate("/Users/Shared/Fotos", home: home))
+        #expect(!Scanner.isOtherAccountPrivate("/Applications/Utilities", home: home))
+        // The Public folder is open to all; /Users/Shared/… and /Users itself are never "private".
+        #expect(!Scanner.isOtherAccountPrivate("/Users", home: home))
+        #expect(!Scanner.isOtherAccountPrivate("/Users/Shared", home: home))
+    }
+
+    /// A folder closed by its owner's permissions is counted, by path, and not as something
+    /// Full Disk Access would open.
+    @Test func lockedFolderIsReportedButNotAsPrivacy() throws {
+        let root = try tree(["a.pdf", "trancada/b.pdf"])
+        let locked = root.appendingPathComponent("trancada")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let stats = Scanner.scan(root: root, pattern: Pattern("*.pdf")!) { _ in }
+        #expect(stats.unreadable == 1)
+        #expect(stats.unreadablePaths.first?.hasSuffix("/trancada") == true)
+        #expect(stats.privacyBlocked == 0)
+    }
+
+    @Test func privacyBlockIsEPERMOnly() {
+        let eperm = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError,
+                            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))])
+        let eacces = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError,
+                             userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))])
+        #expect(Scanner.isPrivacyBlock(eperm))
+        #expect(!Scanner.isPrivacyBlock(eacces))
+        #expect(Scanner.isPrivacyBlock(NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))))
+    }
 }

@@ -84,7 +84,8 @@ struct ContentView: View {
         } detail: {
             VStack(spacing: 0) {
                 if model.unreadable > 0 {
-                    FullDiskAccessBanner(count: model.unreadable)
+                    FullDiskAccessBanner(count: model.unreadable,
+                                         needsAccess: model.unreadableByPrivacy > 0 && !FullDiskAccessBanner.hasAccess)
                 }
                 switch model.viewMode {
                 case .icons: IconGridView(model: model)
@@ -397,7 +398,7 @@ struct ContentView: View {
                     }
                 case "ir-para": model.sheet = .goToFolder; if let e = model.goTo(path: arg) { print("ir-para:", e) }
                 case "barras": model.showPathBar.toggle(); model.showStatusBar.toggle()
-                case "sem-acesso": print("sem acesso:", model.unreadable, "· buscando:", model.searching, "· achados:", model.rows.count); model.unreadablePaths.forEach { print("  ", $0) }
+                case "sem-acesso": print("sem acesso:", model.unreadable, "· privacidade:", model.unreadableByPrivacy, "· tem acesso total:", FullDiskAccessBanner.hasAccess, "· buscando:", model.searching, "· achados:", model.rows.count); model.unreadablePaths.forEach { print("  ", $0) }
                 case "arvore-estado":
                     for v in volumes where model.treeExpanded.contains(v.url) {
                         print("árvore:", v.name, v.children.map { "\($0.count) pastas" } ?? "carregando")
@@ -961,19 +962,39 @@ struct StatusBar: View {
 }
 
 /// Shown when folders could not be read: almost always the missing Full Disk Access permission.
+/// Folders a search could not read. It asks for Full Disk Access only when that is what is
+/// missing; folders that belong to someone else stay closed to every app, and saying otherwise
+/// sent people to turn on a switch that was already on.
 struct FullDiskAccessBanner: View {
     let count: Int
+    let needsAccess: Bool
+
+    /// The system's privacy database opens only for an app that has Full Disk Access — as it
+    /// stands now: a switch turned on while Acha.i was open counts only after it reopens.
+    static var hasAccess: Bool {
+        guard let file = FileHandle(forReadingAtPath: "/Library/Application Support/com.apple.TCC/TCC.db") else { return false }
+        try? file.close()
+        return true
+    }
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "lock.fill")
-            Text(count == 1
-                 ? String(localized: "1 pasta não pôde ser lida. Para procurar em tudo, dê Acesso Total ao Disco ao Acha.i.")
-                 : String(localized: "\(count.formatted()) pastas não puderam ser lidas. Para procurar em tudo, dê Acesso Total ao Disco ao Acha.i."))
+            if needsAccess {
+                Text(count == 1
+                     ? String(localized: "1 pasta não pôde ser lida porque o Acha.i ainda não tem Acesso Total ao Disco. Ligue a chave dele e depois feche (⌘Q) e abra o Acha.i.")
+                     : String(localized: "\(count.formatted()) pastas não puderam ser lidas porque o Acha.i ainda não tem Acesso Total ao Disco. Ligue a chave dele e depois feche (⌘Q) e abra o Acha.i."))
+            } else {
+                Text(count == 1
+                     ? String(localized: "1 pasta não pôde ser lida: o macOS não deixa nenhum app abri-la.")
+                     : String(localized: "\(count.formatted()) pastas não puderam ser lidas: o macOS não deixa nenhum app abri-las."))
+            }
             Spacer()
-            Button("Abrir Ajustes") {
-                let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
-                if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
+            if needsAccess {
+                Button("Abrir Ajustes") {
+                    let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+                    if let url = URL(string: pane) { NSWorkspace.shared.open(url) }
+                }
             }
         }
         .font(.callout)

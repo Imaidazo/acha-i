@@ -7,7 +7,8 @@
 "%@ itens selecionados" = "%@ items selected";
 "%@ itens" = "%@ items";
 "%@ não foram tocadas:" = "%@ were left alone:";
-"%@ pastas não puderam ser lidas. Para procurar em tudo, dê Acesso Total ao Disco ao Acha.i." = "%@ folders could not be read. To search everywhere, give Acha.i Full Disk Access.";
+"%@ pastas não puderam ser lidas porque o Acha.i ainda não tem Acesso Total ao Disco. Ligue a chave dele e depois feche (⌘Q) e abra o Acha.i." = "%@ folders could not be read because Acha.i does not have Full Disk Access yet. Turn its switch on, then quit (⌘Q) and reopen Acha.i.";
+"%@ pastas não puderam ser lidas: o macOS não deixa nenhum app abri-las." = "%@ folders could not be read: macOS does not let any app open them.";
 "%@ selecionado(s)" = "%@ selected";
 "%@ serão liberados quando a Lixeira for limpa." = "%@ will be freed when the Trash is emptied.";
 "(padrão)" = "(default)";
@@ -15,7 +16,8 @@
 "1 cópia foi para a Lixeira." = "1 copy was moved to the Trash.";
 "1 item" = "1 item";
 "1 não foi tocada:" = "1 was left alone:";
-"1 pasta não pôde ser lida. Para procurar em tudo, dê Acesso Total ao Disco ao Acha.i." = "1 folder could not be read. To search everywhere, give Acha.i Full Disk Access.";
+"1 pasta não pôde ser lida porque o Acha.i ainda não tem Acesso Total ao Disco. Ligue a chave dele e depois feche (⌘Q) e abra o Acha.i." = "1 folder could not be read because Acha.i does not have Full Disk Access yet. Turn its switch on, then quit (⌘Q) and reopen Acha.i.";
+"1 pasta não pôde ser lida: o macOS não deixa nenhum app abri-la." = "1 folder could not be read: macOS does not let any app open it.";
 "A Lixeira já está vazia." = "The Trash is already empty.";
 "Abrir Ajustes" = "Open Settings";
 "Abrir com" = "Open With";

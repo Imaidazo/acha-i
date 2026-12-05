@@ -43,6 +43,9 @@ public struct ScanStats: Sendable {
     public var unreadable = 0
     /// Which folders those were.
     public var unreadablePaths: [String] = []
+    /// How many of them macOS kept closed for privacy (Full Disk Access opens these); the
+    /// rest belong to someone else, and no app can read them.
+    public var privacyBlocked = 0
     public var cancelled = false
 
     public init() {}
@@ -66,6 +69,25 @@ public enum Scanner {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return ["/System", "/Library", "/private", "/usr", "/bin", "/sbin", "/opt", "/cores",
                 home + "/Library"].contains(path)
+    }
+
+    /// A folder of another account on this Mac that only its owner can read. Only that
+    /// account's Public folder is open to everyone (and not its write-only Drop Box); Finder
+    /// and Spotlight do not look into the rest either.
+    static func isOtherAccountPrivate(_ path: String, home: String) -> Bool {
+        let parts = path.split(separator: "/")
+        guard parts.count >= 2, parts[0] == "Users", parts[1] != "Shared",
+              "/Users/\(parts[1])" != home else { return false }
+        if parts.count >= 3 && parts[2] != "Public" { return true }
+        return access(path, R_OK | X_OK) != 0
+    }
+
+    /// Whether macOS refused a folder for privacy (EPERM), which Full Disk Access lifts, rather
+    /// than because it belongs to someone else (EACCES).
+    static func isPrivacyBlock(_ error: Error) -> Bool {
+        let error = error as NSError
+        let posix = error.domain == NSPOSIXErrorDomain ? error : error.userInfo[NSUnderlyingErrorKey] as? NSError
+        return posix?.domain == NSPOSIXErrorDomain && posix?.code == Int(EPERM)
     }
 
     /// Whether a path lies where a search does not look by default (hidden items, system
@@ -102,9 +124,15 @@ public enum Scanner {
             enumOptions.insert(.skipsPackageDescendants)
         }
         var unreadable: [String] = []
+        var privacyBlocked = 0
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
         guard let walker = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: keys, options: enumOptions,
-            errorHandler: { url, _ in unreadable.append(url.path); return true }
+            errorHandler: { url, error in
+                unreadable.append(url.path)
+                if isPrivacyBlock(error) { privacyBlocked += 1 }
+                return true
+            }
         ) else {
             stats.unreadable = 1
             stats.unreadablePaths = [root.path]
@@ -123,7 +151,7 @@ public enum Scanner {
             if isDirectory {
                 let path = url.path
                 let name = url.lastPathComponent
-                if otherVolumes.contains(path)
+                if otherVolumes.contains(path) || isOtherAccountPrivate(path, home: home)
                     || (!options.includeSystem
                         && (developerFolders.contains(name) || isSystemPath(path))) {
                     walker.skipDescendants()
@@ -148,6 +176,7 @@ public enum Scanner {
         }
         stats.unreadable = unreadable.count
         stats.unreadablePaths = unreadable
+        stats.privacyBlocked = privacyBlocked
         return stats
     }
 }

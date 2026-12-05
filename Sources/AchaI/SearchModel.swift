@@ -169,6 +169,8 @@ final class SearchModel {
     private(set) var examined = 0
     private(set) var unreadable = 0
     private(set) var unreadablePaths: [String] = []
+    /// Of those, the ones Full Disk Access would open.
+    private(set) var unreadableByPrivacy = 0
     private(set) var elapsed: TimeInterval = 0
     private(set) var wasStopped = false
     /// The pattern that produced `rows`, shown in the status line.
@@ -548,6 +550,7 @@ final class SearchModel {
             examined = known.count
             unreadable = 0
             unreadablePaths = []
+            unreadableByPrivacy = 0
             wasStopped = false
             elapsed = 0
             rows = sorted(known.map(Row.init(url:)), sortOrder)
@@ -560,6 +563,7 @@ final class SearchModel {
         examined = 0
         unreadable = 0
         unreadablePaths = []
+        unreadableByPrivacy = 0
         wasStopped = false
         isSearchResult = true
         lastPattern = title
@@ -577,6 +581,7 @@ final class SearchModel {
                 stats.examined += s.examined
                 stats.unreadable += s.unreadable
                 stats.unreadablePaths += s.unreadablePaths
+                stats.privacyBlocked += s.privacyBlocked
                 stats.cancelled = stats.cancelled || s.cancelled
             }
             let elapsed = Date().timeIntervalSince(start)
@@ -737,6 +742,7 @@ final class SearchModel {
         examined = 0
         unreadable = 0
         unreadablePaths = []
+        unreadableByPrivacy = 0
         wasStopped = false
         searching = true
         isSearchResult = true
@@ -780,6 +786,7 @@ final class SearchModel {
         examined = stats.examined
         unreadable = stats.unreadable
         unreadablePaths = stats.unreadablePaths
+        unreadableByPrivacy = stats.privacyBlocked
         wasStopped = stats.cancelled
         self.elapsed = elapsed
         progressText = nil
@@ -1111,6 +1118,7 @@ final class SearchModel {
         examined = 0
         unreadable = 0
         unreadablePaths = []
+        unreadableByPrivacy = 0
         elapsed = 0
         wasStopped = false
         searching = true
@@ -1155,6 +1163,7 @@ final class SearchModel {
         examined = stats.examined
         unreadable = stats.unreadable
         unreadablePaths = stats.unreadablePaths
+        unreadableByPrivacy = stats.privacyBlocked
         wasStopped = stats.cancelled
         self.elapsed = elapsed
         searching = false
