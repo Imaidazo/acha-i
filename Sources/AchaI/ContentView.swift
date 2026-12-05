@@ -535,7 +535,7 @@ struct ListModeView: View {
             }
             .width(min: 110, ideal: 140)
         } rows: {
-            ForEach(model.rows) { row in
+            ForEach(model.shownRows) { row in
                 TableRow(row)
                     // Drag out to Mail, WhatsApp, the Desktop… or onto another folder here.
                     .itemProvider { NSItemProvider(object: row.url as NSURL) }
@@ -581,7 +581,7 @@ struct IconGridView: View {
         ScrollView {
             let cell = model.iconSize + 48
             LazyVGrid(columns: [GridItem(.adaptive(minimum: cell), spacing: 16)], spacing: 16) {
-                ForEach(model.rows) { row in
+                ForEach(model.shownRows) { row in
                     let selected = model.selection.contains(row.url)
                     VStack(spacing: 4) {
                         Thumbnail(url: row.url, size: model.iconSize)
@@ -949,7 +949,11 @@ struct StatusBar: View {
                 ? String(localized: "Nenhum arquivo duplicado · comparou \(model.examined.formatted()) arquivos em \(seconds) s")
                 : String(localized: "\(groups.formatted()) grupos iguais · \(count.formatted()) arquivos · \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) a liberar · \(seconds) s")
             if !model.selection.isEmpty { text += " · " + String(localized: "\(model.selection.count.formatted()) selecionado(s)") }
+            if model.protectedLeftOut > 0 {
+                text += " · " + String(localized: "\(model.protectedLeftOut.formatted()) de projetos e backups ficaram de fora")
+            }
             if model.wasStopped { text += " · " + String(localized: "interrompida") }
+            if count > SearchModel.shownLimit { text += " · " + String(localized: "mostrando os primeiros \(SearchModel.shownLimit.formatted())") }
             return text
         }
         if model.isSearchResult {
@@ -957,11 +961,11 @@ struct StatusBar: View {
             text += " · \(model.lastPattern) · " + String(localized: "examinou \(model.examined.formatted()) em \(seconds) s")
             if model.wasStopped { text += " · " + String(localized: "interrompida") }
         }
+        if count > SearchModel.shownLimit { text += " · " + String(localized: "mostrando os primeiros \(SearchModel.shownLimit.formatted())") }
         return text
     }
 }
 
-/// Shown when folders could not be read: almost always the missing Full Disk Access permission.
 /// Folders a search could not read. It asks for Full Disk Access only when that is what is
 /// missing; folders that belong to someone else stay closed to every app, and saying otherwise
 /// sent people to turn on a switch that was already on.

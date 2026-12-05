@@ -126,4 +126,37 @@ import Testing
         #expect(Duplicates.identical(a, b) == false)
         #expect(Duplicates.identical(a, root.appendingPathComponent("nada")) == nil)
     }
+
+    /// 05/12/2026: identical files inside projects and backups went to the Trash as "copies".
+    @Test func filesOfProjectsAndBackupsAreNeverRemoved() throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        let data = Data(repeating: 7, count: 100_000)
+        let paths = ["fotos/praia.jpg", "app/.git/HEAD", "app/assets/praia.jpg",
+                     "unity/ProjectSettings/x.asset", "unity/Library/praia.jpg",
+                     "backups/gitea/praia.jpg", "repo.git/HEAD", "repo.git/objects/praia.jpg",
+                     "repo.git/refs/heads/main"]
+        for path in paths {
+            let url = root.appendingPathComponent(path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try (path.hasSuffix("praia.jpg") ? data : Data(path.utf8)).write(to: url)
+        }
+        let photo = root.appendingPathComponent("fotos/praia.jpg")
+        try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: 2_000_000_000)], ofItemAtPath: photo.path)
+        let inProjects = ["app/assets/praia.jpg", "unity/Library/praia.jpg", "backups/gitea/praia.jpg",
+                          "repo.git/objects/praia.jpg"].map { root.appendingPathComponent($0) }
+        let places = Duplicates.ProtectedPlaces()
+        #expect(inProjects.allSatisfy { places.root(of: $0) != nil })
+        #expect(places.root(of: photo) == nil)
+        // Handed a group with all of them, the oldest (one in a project) stays, the photo
+        // outside goes, and the three other project files are left alone.
+        let out = Duplicates.removeCopies(in: [[photo] + inProjects], remove: mover(root))
+        #expect(out.removed == [photo])
+        #expect(inProjects.allSatisfy { fm.fileExists(atPath: $0.path) })
+        #expect(out.skipped.filter { $0.1 == .protected }.count == 3)
+    }
+
+    @Test func homeFolderIsNeverAProject() {
+        #expect(!Duplicates.ProtectedPlaces.isProtected(FileManager.default.homeDirectoryForCurrentUser.path))
+        #expect(!Duplicates.ProtectedPlaces.isProtected("/Volumes/Sys B"))
+    }
 }

@@ -32,6 +32,51 @@ public enum Duplicates {
         return groups.sorted { $0.0 > $1.0 }.map(\.1)
     }
 
+    /// Folders whose files are never treated as spare copies: software projects (a `.git`, a
+    /// `package.json`, a Unity `ProjectSettings`…), git repositories kept as backups, and folders
+    /// called "backup". Two identical files there are both needed — removing "the copy" breaks
+    /// the project or the backup (05/12/2026: 12,811 files of projects went to the Trash).
+    public final class ProtectedPlaces {
+        static let markers = [".git", "Package.swift", "package.json", "pubspec.yaml", "Cargo.toml",
+                              "build.gradle", "build.gradle.kts", "settings.gradle", "pom.xml", "go.mod",
+                              "pyproject.toml", "Gemfile", "composer.json", "CMakeLists.txt", "ProjectSettings"]
+        private var known: [String: String?] = [:]
+
+        public init() {}
+
+        /// The project or backup folder that `file` lies in, if any.
+        public func root(of file: URL) -> String? {
+            root(ofFolder: file.deletingLastPathComponent().path)
+        }
+
+        private func root(ofFolder path: String) -> String? {
+            if let cached = known[path] { return cached }
+            var found: String?
+            if path == "/" || path.isEmpty {
+                found = nil
+            } else if Self.isProtected(path) {
+                found = path
+            } else {
+                found = root(ofFolder: (path as NSString).deletingLastPathComponent)
+            }
+            known[path] = found
+            return found
+        }
+
+        static func isProtected(_ folder: String) -> Bool {
+            // A stray package.json in the home folder or at the top of a disk must not shield
+            // everything below it.
+            if folder == FileManager.default.homeDirectoryForCurrentUser.path
+                || (folder as NSString).deletingLastPathComponent == "/Volumes" { return false }
+            let name = (folder as NSString).lastPathComponent.lowercased()
+            if name == "backup" || name == "backups" || name.hasSuffix(".backupdb") { return true }
+            let fm = FileManager.default
+            if markers.contains(where: { fm.fileExists(atPath: folder + "/" + $0) }) { return true }
+            // A bare git repository (how Gitea and backups keep them): HEAD, objects and refs.
+            return ["HEAD", "objects", "refs"].allSatisfy { fm.fileExists(atPath: folder + "/" + $0) }
+        }
+    }
+
     /// The copy to keep in a group: the oldest (most likely the original), else the first path.
     public static func original(of group: [URL]) -> URL? {
         // URLs cache what they read; dates may have changed since the search.
@@ -49,6 +94,7 @@ public enum Duplicates {
         case sameFile = "é o mesmo arquivo no disco (link)"
         case unreadable = "não pôde ser lido"
         case gone = "não existe mais"
+        case protected = "faz parte de um projeto ou backup"
 
         /// For people, in the language of the Mac (rawValue stays fixed for code and tests).
         public var description: String {
@@ -57,6 +103,7 @@ public enum Duplicates {
             case .sameFile: String(localized: "é o mesmo arquivo no disco (link)")
             case .unreadable: String(localized: "não pôde ser lido")
             case .gone: String(localized: "não existe mais")
+            case .protected: String(localized: "faz parte de um projeto ou backup")
             }
         }
     }
@@ -69,12 +116,15 @@ public enum Duplicates {
         in groups: [[URL]], remove: (URL, URL) -> Bool
     ) -> (removed: [URL], freed: Int64, skipped: [(URL, Skip)]) {
         var removed: [URL] = [], skipped: [(URL, Skip)] = [], freed: Int64 = 0
+        let protected = ProtectedPlaces()
         for group in groups {
             if Task.isCancelled { break }
             let present = group.filter { FileManager.default.fileExists(atPath: $0.path) }
             skipped += group.filter { !present.contains($0) }.map { ($0, .gone) }
             guard let keep = original(of: present) else { continue }
             for copy in present where copy != keep {
+                // Checked again here, whatever the list says: the last word before a file goes.
+                if protected.root(of: copy) != nil { skipped.append((copy, .protected)); continue }
                 if sameFile(copy, keep) { skipped.append((copy, .sameFile)); continue }
                 switch identical(copy, keep) {
                 case nil: skipped.append((copy, .unreadable))

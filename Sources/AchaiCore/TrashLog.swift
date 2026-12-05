@@ -16,8 +16,17 @@ public struct TrashLog: Sendable {
     }()
 
     public func record(original: URL, trashed: URL) {
+        record([(original, trashed)])
+    }
+
+    /// Many at once: the whole log is read and written once, not once per item (removing
+    /// 15,000 duplicates one by one rewrote a growing file 15,000 times).
+    public func record(_ items: [(original: URL, trashed: URL)]) {
+        guard !items.isEmpty else { return }
         var map = load()
-        map[trashed.standardizedFileURL.path] = original.standardizedFileURL.path
+        for item in items {
+            map[item.trashed.standardizedFileURL.path] = item.original.standardizedFileURL.path
+        }
         save(map)
     }
 

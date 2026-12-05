@@ -1,6 +1,7 @@
 /* Acha.i — English. Keys are the Portuguese source texts; checked by scripts/conferir-traducoes.py */
 
 "%@ cópias foram para a Lixeira." = "%@ copies were moved to the Trash.";
+"%@ de projetos e backups ficaram de fora" = "%@ in projects and backups were left out";
 "%@ e mais %@" = "%1$@ and %2$@ more";
 "%@ em disco · %@ itens" = "%1$@ on disk · %2$@ items";
 "%@ grupos iguais · %@ arquivos · %@ a liberar · %@ s" = "%1$@ groups of identical files · %2$@ files · %3$@ to free · %4$@ s";
@@ -82,6 +83,7 @@
 "Criar" = "Create";
 "Código e novidades no GitHub" = "Source code and news on GitHub";
 "Data de modificação" = "Date Modified";
+"De onde sairão as cópias:" = "Where the copies will come from:";
 "Devolver" = "Put Back";
 "Digite o nome de uma pasta." = "Type the name of a folder.";
 "Dimensões" = "Dimensions";
@@ -248,6 +250,7 @@
 "Todos" = "Everyone";
 "Trabalhar com arquivos" = "Working with files";
 "Vale para as janelas que forem abertas daqui em diante." = "Applies to windows opened from now on.";
+"Vendo de onde sairão as cópias…" = "Checking where the copies will come from…";
 "Verde" = "Green";
 "Vermelho" = "Red";
 "Versão" = "Version";
@@ -263,9 +266,11 @@
 "examinou %@ em %@ s" = "examined %1$@ in %2$@ s";
 "exatamente um caractere" = "exactly one character";
 "fatura" = "invoice";
+"faz parte de um projeto ou backup" = "is part of a project or backup";
 "interrompida" = "stopped";
 "jogo.*" = "game.*";
 "leitura e gravação" = "read & write";
+"mostrando os primeiros %@" = "showing the first %@";
 "mudou desde a busca" = "changed since the search";
 "não dá para colocar uma pasta dentro dela mesma" = "a folder can’t go inside itself";
 "não existe mais" = "no longer exists";
@@ -292,3 +297,4 @@
 "é o mesmo arquivo no disco (link)" = "is the same file on disk (link)";
 "“%@” está em uso" = "“%@” is in use";
 "“%@” foi aberto no app dele. Use ⌘P lá para imprimir." = "“%@” was opened in its app. Use ⌘P there to print.";
+"… e mais %@ pastas" = "… and %@ more folders";

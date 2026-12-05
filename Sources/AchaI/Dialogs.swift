@@ -37,8 +37,12 @@ enum Dialogs {
         return args[i + 1] == "sim"
     }
 
-    static func confirmRemoveDuplicates(copies: Int, groups: Int, bytes: Int64) -> Bool {
-        if autoConfirm { return true }
+    static func confirmRemoveDuplicates(copies: Int, groups: Int, bytes: Int64,
+                                        sources: [(folder: String, count: Int)]) -> Bool {
+        if autoConfirm {
+            print("de onde:", sources.prefix(10).map { "\($0.folder)=\($0.count)" }.joined(separator: " "))
+            return true
+        }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = copies == 1
@@ -52,6 +56,15 @@ enum Dialogs {
         Libera \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) quando a Lixeira \
         for limpa. Até lá, tudo pode voltar pela Lixeira do Acha.i › Devolver.
         """)
+        // Where they come from, so a folder that should not lose anything shows up before it does.
+        var whereFrom = "\n\n" + String(localized: "De onde sairão as cópias:")
+        for source in sources.prefix(10) {
+            whereFrom += "\n• \(source.count.formatted()) — \(source.folder)"
+        }
+        if sources.count > 10 {
+            whereFrom += "\n" + String(localized: "… e mais \((sources.count - 10).formatted()) pastas")
+        }
+        alert.informativeText += whereFrom
         alert.addButton(withTitle: String(localized: "Mover para a Lixeira"))
         alert.addButton(withTitle: String(localized: "Cancelar"))
         alert.buttons[0].keyEquivalent = ""

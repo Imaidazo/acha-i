@@ -164,6 +164,8 @@ final class SearchModel {
     private(set) var isSearchResult = false
     /// The list shows groups of identical files.
     private(set) var isDuplicates = false
+    /// Duplicates view: files left out because they belong to a project or a backup.
+    private(set) var protectedLeftOut = 0
     /// Shown while a long job runs ("Comparando 1.234 arquivos…").
     private(set) var progressText: String?
     private(set) var examined = 0
@@ -210,6 +212,11 @@ final class SearchModel {
     }
 
     var totalSize: Int64 { rows.reduce(0) { $0 + max($1.size, 0) } }
+
+    /// The lists draw at most this many rows: each drawn row costs the window time, and with
+    /// tens of thousands it stopped answering (05/12/2026). Actions still cover every row.
+    static let shownLimit = 5_000
+    var shownRows: ArraySlice<Row> { rows.prefix(SearchModel.shownLimit) }
 
     /// Duplicates view: space freed by keeping one file per group.
     var duplicateSavings: (groups: Int, bytes: Int64) {
@@ -758,6 +765,7 @@ final class SearchModel {
         searching = true
         isSearchResult = true
         isDuplicates = true
+        protectedLeftOut = 0
         lastPattern = String(localized: "duplicados")
         progressText = String(localized: "Listando arquivos…")
         let options = ScanOptions(includeSystem: includeSystem)
@@ -771,8 +779,16 @@ final class SearchModel {
                     if !$0.isDirectory { files.append($0.url) }
                 }
             }
+            // Files of projects and backups are never offered as spare copies.
+            let places = Duplicates.ProtectedPlaces()
+            let listed = files.count
+            files = files.filter { places.root(of: $0) == nil }
+            let leftOut = listed - files.count
             let total = files.count
-            await MainActor.run { self?.progressText = String(localized: "Comparando \(total.formatted()) arquivos…") }
+            await MainActor.run {
+                self?.protectedLeftOut = leftOut
+                self?.progressText = String(localized: "Comparando \(total.formatted()) arquivos…")
+            }
             let groups = Duplicates.find(in: files) { done in
                 Task { @MainActor in self?.progressText = String(localized: "Comparando \(total.formatted()) arquivos… \(done.formatted()) vistos") }
             }
@@ -809,23 +825,67 @@ final class SearchModel {
     /// stays. Each copy is compared byte by byte with the one that stays right before it goes;
     /// anything that changed since the search is left alone.
     func removeAllDuplicates() {
-        guard isDuplicates, !searching else { return }
+        guard isDuplicates, !searching, busy == nil else { return }
         let groups = Dictionary(grouping: rows, by: \.group).values.map { $0.map(\.url) }
         let copies = groups.reduce(0) { $0 + $1.count - 1 }
-        guard copies > 0, Dialogs.confirmRemoveDuplicates(
-            copies: copies, groups: groups.count, bytes: duplicateSavings.bytes) else { return }
+        guard copies > 0 else { return }
+        let bytes = duplicateSavings.bytes
+        let base = folder
+        busy = String(localized: "Vendo de onde sairão as cópias…")
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let sources = SearchModel.copySources(groups, base: base)
+            await MainActor.run {
+                self?.busy = nil
+                guard Dialogs.confirmRemoveDuplicates(copies: copies, groups: groups.count, bytes: bytes,
+                                                      sources: sources) else { return }
+                self?.removeCopies(groups)
+            }
+        }
+    }
+
+    /// Where the copies that would go to the Trash are, folder by folder (two levels below the
+    /// folder searched), most first — shown before anything moves.
+    nonisolated static func copySources(_ groups: [[URL]], base: URL?) -> [(folder: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        let basePath = base?.standardizedFileURL.path
+        for group in groups {
+            let keep = Duplicates.original(of: group)
+            for copy in group where copy != keep {
+                let dir = copy.deletingLastPathComponent().standardizedFileURL.path
+                let label: String
+                if let basePath, dir.hasPrefix(basePath + "/") {
+                    label = dir.dropFirst(basePath.count + 1).split(separator: "/").prefix(2).joined(separator: "/")
+                } else if let basePath, dir == basePath {
+                    label = (basePath as NSString).lastPathComponent
+                } else {
+                    label = (dir as NSString).abbreviatingWithTildeInPath
+                }
+                counts[label, default: 0] += 1
+            }
+        }
+        return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.map { ($0.key, $0.value) }
+    }
+
+    private func removeCopies(_ groups: [[URL]]) {
         busy = String(localized: "Conferindo byte a byte e movendo as cópias para a Lixeira…")
         Task.detached(priority: .userInitiated) { [weak self] in
+            // Logged in batches: at most the last 200 would lack a "Devolver" if Acha.i stopped.
+            var pending: [(original: URL, trashed: URL)] = []
             let result = Duplicates.removeCopies(in: groups) { copy, _ in
                 do {
                     var inTrash: NSURL?
                     try FileManager.default.trashItem(at: copy, resultingItemURL: &inTrash)
-                    TrashLog.standard.record(original: copy, trashed: (inTrash as URL?) ?? copy)
+                    pending.append((copy, (inTrash as URL?) ?? copy))
+                    if pending.count >= 200 {
+                        TrashLog.standard.record(pending)
+                        pending = []
+                    }
                     return true
                 } catch {
                     return false
                 }
             }
+            TrashLog.standard.record(pending)
             await self?.finishRemoval(removed: result.removed, freed: result.freed, skipped: result.skipped)
         }
     }
