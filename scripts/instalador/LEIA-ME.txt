@@ -1,0 +1,23 @@
+ACHA.I — como instalar neste Mac
+================================
+
+Precisa do macOS 14.4 ou mais novo.
+
+1. Dê dois cliques em "Instalar Acha.i.command".
+   - Se o Mac disser que não pode abrir porque é de um desenvolvedor não identificado:
+     clique com o botão direito no arquivo › Abrir › Abrir.
+     (Em alguns Macs: Ajustes do Sistema › Privacidade e Segurança › role até o fim ›
+     "Abrir Mesmo Assim".)
+   - O Terminal abre, instala e a janela dele fecha sozinha no final.
+
+2. Na janela "Acesso Total ao Disco" que abrir:
+   clique em +, escolha Aplicativos › Acha.i, e deixe a chave dele LIGADA.
+   (Sem isso o macOS esconde Documentos, Mesa e discos externos e pergunta a cada pasta.)
+
+3. Pronto. O Acha.i fica em Aplicativos. Para tê-lo no Dock: abra o app, clique com o botão
+   direito no ícone dele no Dock › Opções › Manter no Dock.
+
+Como usar: escolha um disco ou pasta à esquerda, digite *.PDF, A*.PDF ou uma palavra
+e aperte Enter.
+
+Código e instruções completas: https://github.com/Imaidazo/acha-i
