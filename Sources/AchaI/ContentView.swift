@@ -423,6 +423,8 @@ struct ContentView: View {
                     if let url = model.editingURL { model.finishRename(url, to: arg) }
                 case "duplicar": model.duplicate()
                 case "lixeira": model.trash()
+                case "sel-tudo": model.selection = Set(model.rows.map(\.url))
+                case "ocupado": print("ocupado:", Date().timeIntervalSince1970, model.busy ?? "-")
                 case "lixeira-ver": model.navigate(to: Trash.home)
                 case "devolver": model.putBack()
                 default: break

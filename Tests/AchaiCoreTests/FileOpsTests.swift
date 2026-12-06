@@ -232,6 +232,20 @@ import Testing
         log.forget(trashed)
         #expect(log.original(of: trashed) == nil)
     }
+
+    /// Many items in one go: same answers as one by one, with a single read and write.
+    @Test func trashLogInBatches() throws {
+        let root = try sandbox(); defer { try? fm.removeItem(at: root) }
+        let log = TrashLog(file: root.appendingPathComponent("log.json"))
+        let items = (0..<500).map { (original: root.appendingPathComponent("o\($0)"), trashed: root.appendingPathComponent("t\($0)")) }
+        log.record(items)
+        let unknown = root.appendingPathComponent("nunca")
+        let found = log.originals(of: items.map(\.trashed) + [unknown])
+        #expect(found.prefix(500).map { $0?.lastPathComponent } == (0..<500).map { "o\($0)" })
+        #expect(found.last! == nil)
+        log.forget(items.prefix(499).map(\.trashed))
+        #expect(log.originals(of: items.map(\.trashed)).compactMap { $0 }.map(\.lastPathComponent) == ["o499"])
+    }
 }
 
 @Suite struct EmptyTrashTests {

@@ -445,7 +445,8 @@ final class SearchModel {
         busy = String(localized: "Movendo para a Lixeira…")
         Task.detached(priority: .userInitiated) { [weak self] in
             let outcome = FileOps.trash(urls)
-            for (original, trashed) in outcome.done { TrashLog.standard.record(original: original, trashed: trashed) }
+            // Logged in one go: one by one, each rewrite of the whole log cost ~34 ms per file.
+            TrashLog.standard.record(outcome.done.map { (original: $0.0, trashed: $0.1) })
             await self?.finishOperation(outcome, removing: true)
         }
     }
@@ -456,16 +457,19 @@ final class SearchModel {
         var unknown: [URL] = []
         var restored: URL?
         var failed: [(URL, String)] = []
-        for url in selectedRows(ids).map(\.url) {
-            guard let original = TrashLog.standard.original(of: url) else { unknown.append(url); continue }
+        var returned: [URL] = []
+        let items = selectedRows(ids).map(\.url)
+        for (url, original) in zip(items, TrashLog.standard.originals(of: items)) {
+            guard let original else { unknown.append(url); continue }
             do {
                 restored = try FileOps.putBack(url, to: original)
-                TrashLog.standard.forget(url)
+                returned.append(url)
                 if let restored { TagStore.shared.learn(restored) }
             } catch {
                 failed.append((url, error.localizedDescription))
             }
         }
+        TrashLog.standard.forget(returned)
         if !failed.isEmpty { Dialogs.reportFailures(failed) }
         if !unknown.isEmpty {
             sheet = .pickFolder(.move, unknown)
@@ -493,7 +497,7 @@ final class SearchModel {
             let outcome = FileOps.transfer(urls, to: destination, mode: mode) {
                 sameFolder ? .keepBoth : resolver.ask($0)
             }
-            for (source, _) in outcome.done where Trash.contains(source) { TrashLog.standard.forget(source) }
+            TrashLog.standard.forget(outcome.done.map(\.0).filter(Trash.contains))
             await self?.finishOperation(outcome, removing: mode == .move, select: outcome.done.last?.1)
         }
     }
@@ -524,7 +528,7 @@ final class SearchModel {
         busy = String(localized: "Limpando a Lixeira…")
         Task.detached(priority: .userInitiated) { [weak self] in
             let outcome = FileOps.emptyTrash(folders)
-            for (item, _) in outcome.done { TrashLog.standard.forget(item) }
+            TrashLog.standard.forget(outcome.done.map(\.0))
             await self?.finishOperation(outcome, removing: true)
         }
     }

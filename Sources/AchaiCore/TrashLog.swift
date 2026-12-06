@@ -35,9 +35,22 @@ public struct TrashLog: Sendable {
     }
 
     public func forget(_ trashed: URL) {
+        forget([trashed])
+    }
+
+    /// Many at once — the log is read and written once (one by one, 1,800 items took a minute:
+    /// each rewrite of a 3 MB log costs ~34 ms).
+    public func forget(_ items: [URL]) {
+        guard !items.isEmpty else { return }
         var map = load()
-        map.removeValue(forKey: trashed.standardizedFileURL.path)
+        for item in items { map.removeValue(forKey: item.standardizedFileURL.path) }
         save(map)
+    }
+
+    /// Where each item came from (nil when unknown), reading the log once.
+    public func originals(of items: [URL]) -> [URL?] {
+        let map = load()
+        return items.map { map[$0.standardizedFileURL.path].map { URL(fileURLWithPath: $0) } }
     }
 
     private func load() -> [String: String] {
