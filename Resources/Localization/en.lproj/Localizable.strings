@@ -73,7 +73,6 @@
 "Conectar ao servidor" = "Connect to Server";
 "Conectar ao servidor…" = "Connect to Server…";
 "Conectar" = "Connect";
-"Conferindo byte a byte e movendo as cópias para a Lixeira…" = "Checking byte by byte and moving the copies to the Trash…";
 "Copiando…" = "Copying…";
 "Copiar para…" = "Copy to…";
 "Copiar" = "Copy";
@@ -157,6 +156,8 @@
 "Mostrar todas as abas" = "Show All Tabs";
 "Mostrar todas as extensões de arquivo" = "Show all filename extensions";
 "Mostrar Área de Transferência" = "Show Clipboard";
+"Movendo as cópias para a Lixeira… %@ de %@" = "Moving the copies to the Trash… %1$@ of %2$@";
+"Movendo as cópias para a Lixeira… 0 de %@" = "Moving the copies to the Trash… 0 of %@";
 "Movendo para a Lixeira…" = "Moving to the Trash…";
 "Movendo…" = "Moving…";
 "Mover %@ cópias para a Lixeira?" = "Move %@ copies to the Trash?";
@@ -198,8 +199,10 @@
 "Ordenar por" = "Sort By";
 "Os apps fecham como no ⌘Q: se algum tiver um documento sem salvar, ele mesmo pergunta antes." = "Apps quit as with ⌘Q: if one has an unsaved document, it asks first.";
 "Os arquivos foram abertos nos apps deles. Use ⌘P lá para imprimir." = "The files were opened in their apps. Use ⌘P there to print.";
+"Para depois do grupo atual; o que já foi para a Lixeira pode voltar por Devolver" = "Stops after the current group; what already went to the Trash can come back with Put Back";
 "Para ejetar, estes programas precisam ser fechados:" = "To eject, these programs must quit:";
 "Para procurar em tudo, o Acha.i precisa do Acesso Total ao Disco: Ajustes do Sistema › Privacidade e Segurança › Acesso Total ao Disco › + › Acha.i. Sem ela, o macOS esconde pastas como Documentos, Mesa e discos externos." = "To search everywhere, Acha.i needs Full Disk Access: System Settings › Privacy & Security › Full Disk Access › + › Acha.i. Without it, macOS hides folders such as Documents, Desktop and external disks.";
+"Parado a pedido; o que faltava não foi tocado." = "Stopped as asked; what was left was not touched.";
 "Parar" = "Stop";
 "Pasta acima" = "Enclosing Folder";
 "Pasta pessoal" = "Home";
@@ -207,6 +210,7 @@
 "Pastas recentes" = "Recent Folders";
 "Permissão" = "Permission";
 "Permissões" = "Permissions";
+"Por exemplo: %@" = "For example: %@";
 "Preparando o índice…" = "Preparing the index…";
 "Privacidade" = "Privacy";
 "Processo do sistema" = "System process";

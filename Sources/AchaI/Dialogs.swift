@@ -72,20 +72,24 @@ enum Dialogs {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    static func reportDuplicateRemoval(removed: Int, freed: Int64, skipped: [(URL, Duplicates.Skip)]) {
-        let alert = NSAlert()
+    static func reportDuplicateRemoval(_ out: Duplicates.Removal) {
         if autoConfirm {
-            print("removidas=\(removed) liberados=\(freed) puladas=\(skipped.map { "\($0.0.lastPathComponent):\($0.1.rawValue)" })")
+            print("removidas=\(out.removed) liberados=\(out.freed) puladas=\(out.skipped) parou=\(out.stopped) sobraram=\(out.remaining.count)")
             return
         }
-        alert.messageText = removed == 1
+        let alert = NSAlert()
+        alert.messageText = out.removed == 1
             ? String(localized: "1 cópia foi para a Lixeira.")
-            : String(localized: "\(removed.formatted()) cópias foram para a Lixeira.")
-        var text = String(localized: "\(ByteCountFormatter.string(fromByteCount: freed, countStyle: .file)) serão liberados quando a Lixeira for limpa.")
-        if !skipped.isEmpty {
-            text += "\n\n" + (skipped.count == 1 ? String(localized: "1 não foi tocada:") : String(localized: "\(skipped.count.formatted()) não foram tocadas:")) + "\n"
-            text += skipped.prefix(8).map { "• \($0.0.lastPathComponent): \($0.1.description)" }.joined(separator: "\n")
-            if skipped.count > 8 { text += "\n…" }
+            : String(localized: "\(out.removed.formatted()) cópias foram para a Lixeira.")
+        var text = String(localized: "\(ByteCountFormatter.string(fromByteCount: out.freed, countStyle: .file)) serão liberados quando a Lixeira for limpa.")
+        if out.stopped { text = String(localized: "Parado a pedido; o que faltava não foi tocado.") + "\n\n" + text }
+        if out.skipped > 0 {
+            text += "\n\n" + (out.skipped == 1 ? String(localized: "1 não foi tocada:") : String(localized: "\(out.skipped.formatted()) não foram tocadas:"))
+            for (reason, count) in out.skippedCount.sorted(by: { $0.value > $1.value }) {
+                text += "\n• \(count.formatted()) — \(reason.description)"
+            }
+            let examples = out.skippedExamples.prefix(5).map { "\($0.0.lastPathComponent) (\($0.1.description))" }
+            text += "\n" + String(localized: "Por exemplo: \(examples.joined(separator: ", "))")
         }
         alert.informativeText = text
         alert.runModal()

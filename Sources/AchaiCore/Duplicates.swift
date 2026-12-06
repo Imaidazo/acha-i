@@ -89,7 +89,7 @@ public enum Duplicates {
     }
 
     /// Why a copy was not removed.
-    public enum Skip: String, Sendable {
+    public enum Skip: String, Sendable, Hashable {
         case changed = "mudou desde a busca"
         case sameFile = "é o mesmo arquivo no disco (link)"
         case unreadable = "não pôde ser lido"
@@ -108,39 +108,69 @@ public enum Duplicates {
         }
     }
 
-    /// Removes every copy in every group, keeping the oldest file of each. Each copy is
-    /// compared byte by byte with the file that stays right before it goes — the search only
-    /// found candidates — and goes to the Trash, never deleted for good. `remove` does the
-    /// removal (the Trash in the app) and returns false if it failed.
-    public static func removeCopies(
-        in groups: [[URL]], remove: (URL, URL) -> Bool
-    ) -> (removed: [URL], freed: Int64, skipped: [(URL, Skip)]) {
-        var removed: [URL] = [], skipped: [(URL, Skip)] = [], freed: Int64 = 0
+    /// What a removal did. Only counts and a few examples are kept: the list of removed files
+    /// would grow with the disk, and where each came from is already in the Trash log on disk.
+    public struct Removal: Sendable {
+        public var removed = 0
+        public var freed: Int64 = 0
+        /// Copies left alone, by reason.
+        public var skippedCount: [Skip: Int] = [:]
+        /// The first of them, by name, for the report.
+        public var skippedExamples: [(URL, Skip)] = []
+        /// Groups that still have two or more files because a copy was left alone.
+        public var remaining: [[URL]] = []
+        /// Groups gone through so far.
+        public var groupsDone = 0
+        public var stopped = false
+
+        public var skipped: Int { skippedCount.values.reduce(0, +) }
+        static let exampleLimit = 100
+
+        mutating func skip(_ url: URL, _ reason: Skip) {
+            skippedCount[reason, default: 0] += 1
+            if skippedExamples.count < Removal.exampleLimit { skippedExamples.append((url, reason)) }
+        }
+    }
+
+    /// Removes every copy in every group, keeping the oldest file of each, one group at a time
+    /// — nothing of a group stays in memory once it is done, so a million copies cost what ten
+    /// do. Each copy is compared byte by byte with the file that stays right before it goes —
+    /// the search only found candidates — and goes to the Trash, never deleted for good.
+    /// `remove` does the removal (the Trash in the app) and returns false if it failed.
+    public static func removeCopies<Groups: Sequence>(
+        in groups: Groups, remove: (URL, URL) -> Bool, progress: (Removal) -> Void = { _ in }
+    ) -> Removal where Groups.Element == [URL] {
+        var out = Removal()
         let protected = ProtectedPlaces()
         for group in groups {
-            if Task.isCancelled { break }
+            // Stopped: the groups not reached are still duplicates, and stay on the list.
+            if out.stopped || Task.isCancelled { out.stopped = true; out.remaining.append(group); continue }
+            defer { out.groupsDone += 1; progress(out) }
             let present = group.filter { FileManager.default.fileExists(atPath: $0.path) }
-            skipped += group.filter { !present.contains($0) }.map { ($0, .gone) }
+            for gone in group where !present.contains(gone) { out.skip(gone, .gone) }
             guard let keep = original(of: present) else { continue }
+            var left = [keep]
             for copy in present where copy != keep {
                 // Checked again here, whatever the list says: the last word before a file goes.
-                if protected.root(of: copy) != nil { skipped.append((copy, .protected)); continue }
-                if sameFile(copy, keep) { skipped.append((copy, .sameFile)); continue }
+                if protected.root(of: copy) != nil { out.skip(copy, .protected); left.append(copy); continue }
+                if sameFile(copy, keep) { out.skip(copy, .sameFile); left.append(copy); continue }
                 switch identical(copy, keep) {
-                case nil: skipped.append((copy, .unreadable))
-                case false?: skipped.append((copy, .changed))
+                case nil: out.skip(copy, .unreadable); left.append(copy)
+                case false?: out.skip(copy, .changed); left.append(copy)
                 case true?:
                     let size = Int64((try? copy.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
                     if remove(copy, keep) {
-                        removed.append(copy)
-                        freed += size
+                        out.removed += 1
+                        out.freed += size
                     } else {
-                        skipped.append((copy, .unreadable))
+                        out.skip(copy, .unreadable)
+                        left.append(copy)
                     }
                 }
             }
+            if left.count > 1 { out.remaining.append(left) }
         }
-        return (removed, freed, skipped)
+        return out
     }
 
     /// Byte-by-byte comparison (no hash involved). nil when either file cannot be read.

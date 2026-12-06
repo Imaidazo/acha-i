@@ -4,6 +4,13 @@ import Foundation
 import Observation
 
 /// One line of the result list.
+/// Totals of a duplicates search, over every group.
+struct DuplicateTotals: Sendable {
+    var groups = 0
+    var files = 0
+    var bytes: Int64 = 0
+}
+
 struct Row: Identifiable, Hashable, Sendable {
     let url: URL
     let name: String
@@ -166,6 +173,13 @@ final class SearchModel {
     private(set) var isDuplicates = false
     /// Duplicates view: files left out because they belong to a project or a backup.
     private(set) var protectedLeftOut = 0
+    /// Duplicates view: every group found. The list shows full rows only for the first ones.
+    private var duplicateGroups: [[URL]] = []
+    /// Duplicates view: totals over every group, not just the rows on screen.
+    private(set) var duplicateTotals = DuplicateTotals()
+    /// "Remover todos os duplicados" is running (it can be stopped).
+    private(set) var removing = false
+    private var removalTask: Task<Void, Never>?
     /// Shown while a long job runs ("Comparando 1.234 arquivos…").
     private(set) var progressText: String?
     private(set) var examined = 0
@@ -215,19 +229,16 @@ final class SearchModel {
 
     /// The lists draw at most this many rows: each drawn row costs the window time, and with
     /// tens of thousands it stopped answering (05/12/2026). Actions still cover every row.
-    static let shownLimit = 5_000
+    nonisolated static let shownLimit = 5_000
     var shownRows: ArraySlice<Row> { rows.prefix(SearchModel.shownLimit) }
 
     /// Duplicates view: space freed by keeping one file per group.
-    var duplicateSavings: (groups: Int, bytes: Int64) {
-        let groups = Dictionary(grouping: rows, by: \.group)
-        let bytes = groups.values.reduce(Int64(0)) { $0 + max($1.first?.size ?? 0, 0) * Int64($1.count - 1) }
-        return (groups.count, bytes)
-    }
+    var duplicateSavings: (groups: Int, bytes: Int64) { (duplicateTotals.groups, duplicateTotals.bytes) }
 
     /// Called when the folder, the option or the typed text is submitted.
     func run() {
         isDuplicates = false
+        duplicateGroups = []
         let text = query.trimmingCharacters(in: .whitespaces)
         if let pattern = AchaiCore.Pattern(text), !isTrash {
             search(pattern, text: text)
@@ -779,6 +790,11 @@ final class SearchModel {
                     if !$0.isDirectory { files.append($0.url) }
                 }
             }
+            let timing = await MainActor.run { Dialogs.autoConfirm }
+            let phase = { (name: String) in
+                if timing { print("fase:", name, String(format: "%.1f s", Date().timeIntervalSince(start))) }
+            }
+            phase("listagem")
             // Files of projects and backups are never offered as spare copies.
             let places = Duplicates.ProtectedPlaces()
             let listed = files.count
@@ -789,27 +805,48 @@ final class SearchModel {
                 self?.protectedLeftOut = leftOut
                 self?.progressText = String(localized: "Comparando \(total.formatted()) arquivos…")
             }
+            phase("projetos e backups")
             let groups = Duplicates.find(in: files) { done in
                 Task { @MainActor in self?.progressText = String(localized: "Comparando \(total.formatted()) arquivos… \(done.formatted()) vistos") }
             }
-            var found: [Row] = []
-            for (index, group) in groups.enumerated() {
-                for url in group {
-                    var row = Row(url: url)
-                    row.group = index + 1
-                    found.append(row)
-                }
-            }
+            phase("comparação")
+            let (totals, found) = SearchModel.duplicatePage(groups)
+            phase("linhas")
             stats.examined = max(stats.examined, total)
             stats.cancelled = Task.isCancelled
             let elapsed = Date().timeIntervalSince(start)
-            await self?.finishDuplicates(found, stats: stats, elapsed: elapsed, gen: gen)
+            await self?.finishDuplicates(found, groups: groups, totals: totals, stats: stats, elapsed: elapsed, gen: gen)
         }
     }
 
-    private func finishDuplicates(_ found: [Row], stats: ScanStats, elapsed: TimeInterval, gen: Int) {
+    /// Totals over every group, and full rows (name, date, tags…) only for the first ones the
+    /// list shows: building them for 400,000 files took 20 s and most of the memory.
+    nonisolated static func duplicatePage(_ groups: [[URL]]) -> (DuplicateTotals, [Row]) {
+        var totals = DuplicateTotals()
+        var shown: [Row] = []
+        for (index, group) in groups.enumerated() {
+            guard let first = group.first else { continue }
+            let size = Int64((try? first.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            totals.groups += 1
+            totals.files += group.count
+            totals.bytes += size * Int64(group.count - 1)
+            if shown.count < shownLimit {
+                for url in group {
+                    var row = Row(url: url)
+                    row.group = index + 1
+                    shown.append(row)
+                }
+            }
+        }
+        return (totals, shown)
+    }
+
+    private func finishDuplicates(_ found: [Row], groups: [[URL]], totals: DuplicateTotals,
+                                  stats: ScanStats, elapsed: TimeInterval, gen: Int) {
         guard gen == generation else { return }
         rows = found
+        duplicateGroups = groups
+        duplicateTotals = totals
         examined = stats.examined
         unreadable = stats.unreadable
         unreadablePaths = stats.unreadablePaths
@@ -826,19 +863,19 @@ final class SearchModel {
     /// anything that changed since the search is left alone.
     func removeAllDuplicates() {
         guard isDuplicates, !searching, busy == nil else { return }
-        let groups = Dictionary(grouping: rows, by: \.group).values.map { $0.map(\.url) }
-        let copies = groups.reduce(0) { $0 + $1.count - 1 }
+        let groups = duplicateGroups
+        let totals = duplicateTotals
+        let copies = totals.files - totals.groups
         guard copies > 0 else { return }
-        let bytes = duplicateSavings.bytes
         let base = folder
         busy = String(localized: "Vendo de onde sairão as cópias…")
         Task.detached(priority: .userInitiated) { [weak self] in
             let sources = SearchModel.copySources(groups, base: base)
             await MainActor.run {
                 self?.busy = nil
-                guard Dialogs.confirmRemoveDuplicates(copies: copies, groups: groups.count, bytes: bytes,
+                guard Dialogs.confirmRemoveDuplicates(copies: copies, groups: totals.groups, bytes: totals.bytes,
                                                       sources: sources) else { return }
-                self?.removeCopies(groups)
+                self?.removeCopies(groups, copies: copies)
             }
         }
     }
@@ -866,12 +903,15 @@ final class SearchModel {
         return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.map { ($0.key, $0.value) }
     }
 
-    private func removeCopies(_ groups: [[URL]]) {
-        busy = String(localized: "Conferindo byte a byte e movendo as cópias para a Lixeira…")
-        Task.detached(priority: .userInitiated) { [weak self] in
+    /// Goes group by group, saying how far it got; "Parar" stops after the current group.
+    private func removeCopies(_ groups: [[URL]], copies: Int) {
+        removing = true
+        busy = String(localized: "Movendo as cópias para a Lixeira… 0 de \(copies.formatted())")
+        removalTask = Task.detached(priority: .userInitiated) { [weak self] in
             // Logged in batches: at most the last 200 would lack a "Devolver" if Acha.i stopped.
             var pending: [(original: URL, trashed: URL)] = []
-            let result = Duplicates.removeCopies(in: groups) { copy, _ in
+            var lastShown = Date.distantPast
+            let out = Duplicates.removeCopies(in: groups, remove: { copy, _ in
                 do {
                     var inTrash: NSURL?
                     try FileManager.default.trashItem(at: copy, resultingItemURL: &inTrash)
@@ -884,21 +924,30 @@ final class SearchModel {
                 } catch {
                     return false
                 }
-            }
+            }, progress: { so in
+                guard Date().timeIntervalSince(lastShown) > 0.25 else { return }
+                lastShown = Date()
+                let done = so.removed + so.skipped
+                Task { @MainActor in
+                    self?.busy = String(localized: "Movendo as cópias para a Lixeira… \(done.formatted()) de \(copies.formatted())")
+                }
+            })
             TrashLog.standard.record(pending)
-            await self?.finishRemoval(removed: result.removed, freed: result.freed, skipped: result.skipped)
+            let (totals, page) = SearchModel.duplicatePage(out.remaining)
+            await self?.finishRemoval(out, totals: totals, page: page)
         }
     }
 
-    private func finishRemoval(removed: [URL], freed: Int64, skipped: [(URL, Duplicates.Skip)]) {
+    private func finishRemoval(_ out: Duplicates.Removal, totals: DuplicateTotals, page: [Row]) {
         busy = nil
-        let gone = Set(removed)
-        rows.removeAll { gone.contains($0.url) }
-        selection.subtract(gone)
-        // A group with a single file left is no longer a duplicate.
-        let counts = Dictionary(grouping: rows, by: \.group).mapValues(\.count)
-        rows.removeAll { counts[$0.group, default: 0] < 2 }
-        Dialogs.reportDuplicateRemoval(removed: removed.count, freed: freed, skipped: skipped)
+        removing = false
+        removalTask = nil
+        // Only groups where a copy was left alone are still duplicates.
+        duplicateGroups = out.remaining
+        duplicateTotals = totals
+        rows = page
+        selection = []
+        Dialogs.reportDuplicateRemoval(out)
     }
 
     /// Selects every copy except the one to keep (the oldest) in each group, ready for ⌘⌫.
@@ -1112,6 +1161,7 @@ final class SearchModel {
 
     func stop() {
         task?.cancel()
+        removalTask?.cancel()
     }
 
     func resort() {

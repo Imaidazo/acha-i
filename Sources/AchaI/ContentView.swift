@@ -415,6 +415,7 @@ struct ContentView: View {
                 case "esperar": try? await Task.sleep(for: .seconds(Double(arg) ?? 5))
                 case "copias": model.selectCopies()
                 case "remover-duplicados": model.removeAllDuplicates()
+                case "parar": print("parar durante:", model.busy ?? "-"); model.stop()
                 case "soltar": // soltar:<nome de pasta na lista ou 'lixeira'> — what is selected
                     let urls = Array(model.selection)
                     _ = model.drop(urls, into: arg == "lixeira" ? Trash.home : find(arg)!)
@@ -903,6 +904,11 @@ struct StatusBar: View {
                 ProgressView().controlSize(.small)
                 Text(busy)
                 Spacer()
+                if model.removing {
+                    Button("Parar", systemImage: "stop.fill", action: model.stop)
+                        .controlSize(.small)
+                        .help("Para depois do grupo atual; o que já foi para a Lixeira pode voltar por Devolver")
+                }
             } else if model.searching {
                 ProgressView().controlSize(.small)
                 if let progress = model.progressText {
@@ -944,6 +950,7 @@ struct StatusBar: View {
         if !model.selection.isEmpty { text += " · " + String(localized: "\(model.selection.count.formatted()) selecionado(s)") }
         if model.isDuplicates {
             let (groups, bytes) = model.duplicateSavings
+            let count = model.duplicateTotals.files
             let seconds = model.elapsed.formatted(.number.precision(.fractionLength(1)))
             text = groups == 0
                 ? String(localized: "Nenhum arquivo duplicado · comparou \(model.examined.formatted()) arquivos em \(seconds) s")
@@ -953,7 +960,7 @@ struct StatusBar: View {
                 text += " · " + String(localized: "\(model.protectedLeftOut.formatted()) de projetos e backups ficaram de fora")
             }
             if model.wasStopped { text += " · " + String(localized: "interrompida") }
-            if count > SearchModel.shownLimit { text += " · " + String(localized: "mostrando os primeiros \(SearchModel.shownLimit.formatted())") }
+            if count > model.rows.count { text += " · " + String(localized: "mostrando os primeiros \(model.rows.count.formatted())") }
             return text
         }
         if model.isSearchResult {

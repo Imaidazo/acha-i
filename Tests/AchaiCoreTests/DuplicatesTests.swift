@@ -84,11 +84,17 @@ import Testing
         let a = root.appendingPathComponent("a.pdf"), b = root.appendingPathComponent("b.pdf"), c = root.appendingPathComponent("c.pdf")
         for u in [a, b, c] { try data.write(to: u) }
         try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: 946_684_800)], ofItemAtPath: b.path)
-        let out = Duplicates.removeCopies(in: [[a, b, c]], remove: mover(root))
-        #expect(Set(out.removed.map(\.lastPathComponent)) == ["a.pdf", "c.pdf"])
+        var gone: [String] = []
+        let move = mover(root)
+        let out = Duplicates.removeCopies(in: [[a, b, c]]) { copy, keep in
+            gone.append(copy.lastPathComponent); return move(copy, keep)
+        }
+        #expect(Set(gone) == ["a.pdf", "c.pdf"])
+        #expect(out.removed == 2)
+        #expect(out.remaining.isEmpty)
         #expect(fm.fileExists(atPath: b.path))
         #expect(out.freed == 600_000)
-        #expect(out.skipped.isEmpty)
+        #expect(out.skipped == 0)
     }
 
     @Test func aCopyChangedAfterTheSearchStays() throws {
@@ -100,8 +106,10 @@ import Testing
         // Same size, one byte different: edited between the search and the removal.
         try Data("iguaL".utf8).write(to: b)
         let out = Duplicates.removeCopies(in: groups, remove: mover(root))
-        #expect(out.removed.isEmpty)
-        #expect(out.skipped.first?.1 == .changed)
+        #expect(out.removed == 0)
+        #expect(out.skippedExamples.first?.1 == .changed)
+        // Both are still there, so the group stays on the list.
+        #expect(out.remaining.count == 1)
         #expect(fm.fileExists(atPath: a.path) && fm.fileExists(atPath: b.path))
     }
 
@@ -111,8 +119,8 @@ import Testing
         try Data("dados".utf8).write(to: a)
         try fm.linkItem(at: a, to: link)
         let out = Duplicates.removeCopies(in: [[a, link]], remove: mover(root))
-        #expect(out.removed.isEmpty)
-        #expect(out.skipped.first?.1 == .sameFile)
+        #expect(out.removed == 0)
+        #expect(out.skippedExamples.first?.1 == .sameFile)
     }
 
     @Test func identicalIsByteExact() throws {
@@ -150,13 +158,55 @@ import Testing
         // Handed a group with all of them, the oldest (one in a project) stays, the photo
         // outside goes, and the three other project files are left alone.
         let out = Duplicates.removeCopies(in: [[photo] + inProjects], remove: mover(root))
-        #expect(out.removed == [photo])
+        #expect(out.removed == 1)
+        #expect(!fm.fileExists(atPath: photo.path))
         #expect(inProjects.allSatisfy { fm.fileExists(atPath: $0.path) })
-        #expect(out.skipped.filter { $0.1 == .protected }.count == 3)
+        #expect(out.skippedCount[.protected] == 3)
     }
 
     @Test func homeFolderIsNeverAProject() {
         #expect(!Duplicates.ProtectedPlaces.isProtected(FileManager.default.homeDirectoryForCurrentUser.path))
         #expect(!Duplicates.ProtectedPlaces.isProtected("/Volumes/Sys B"))
+    }
+
+    /// Memory must not grow with the number of copies: only counts and the first examples.
+    @Test func removalKeepsOnlyCountsAndAFewExamples() throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        var groups: [[URL]] = []
+        for i in 0..<150 {
+            let a = root.appendingPathComponent("a\(i)"), b = root.appendingPathComponent("b\(i)")
+            try Data("x\(i)".utf8).write(to: a); try Data("x\(i)".utf8).write(to: b)
+            groups.append([a, b])
+        }
+        var calls = 0
+        let out = Duplicates.removeCopies(in: groups, remove: { _, _ in false }, progress: { _ in calls += 1 })
+        #expect(out.skipped == 150)
+        #expect(out.skippedExamples.count == 100)
+        #expect(out.remaining.count == 150)
+        #expect(calls == 150 && out.groupsDone == 150)
+    }
+
+    /// 05/12/2026: after "Parar", the groups not reached vanished from the list.
+    @Test func stoppedRemovalKeepsTheGroupsNotReached() async throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        var groups: [[URL]] = []
+        for i in 0..<10 {
+            let a = root.appendingPathComponent("a\(i)"), b = root.appendingPathComponent("b\(i)")
+            try Data("y\(i)".utf8).write(to: a); try Data("y\(i)".utf8).write(to: b)
+            groups.append([a, b])
+        }
+        let task = Task.detached { [groups, root] in
+            let trash = root.appendingPathComponent("lixo")
+            try? FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            return Duplicates.removeCopies(in: groups, remove: { copy, _ in
+                // Stop asked while the fourth group is being removed.
+                if copy.lastPathComponent.hasSuffix("3") { withUnsafeCurrentTask { $0?.cancel() } }
+                return (try? FileManager.default.moveItem(at: copy, to: trash.appendingPathComponent(UUID().uuidString))) != nil
+            })
+        }
+        let out = await task.value
+        #expect(out.stopped)
+        #expect(out.removed == 4)
+        #expect(out.remaining.count == 6)
     }
 }
