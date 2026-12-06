@@ -792,7 +792,8 @@ final class SearchModel {
             // Fingerprints of earlier searches spare reading the files that did not change; the
             // folder walked lets the index forget files deleted from it.
             guard let search = try? DuplicateSearch(index: .standard, root: fromResults == nil ? root.path : nil) else {
-                await self?.finishDuplicates([], search: nil, totals: DuplicateTotals(), stats: ScanStats(), elapsed: 0, gen: gen)
+                await self?.finishDuplicates([], search: nil, totals: DuplicateTotals(), stats: ScanStats(), compared: 0,
+                                             elapsed: 0, gen: gen)
                 return
             }
             let timing = await MainActor.run { Dialogs.autoConfirm }
@@ -837,7 +838,8 @@ final class SearchModel {
             stats.examined = max(stats.examined, listed)
             stats.cancelled = Task.isCancelled || summary.stopped
             let elapsed = Date().timeIntervalSince(start)
-            await self?.finishDuplicates(found, search: search, totals: totals, stats: stats, elapsed: elapsed, gen: gen)
+            await self?.finishDuplicates(found, search: search, totals: totals, stats: stats, compared: total,
+                                         elapsed: elapsed, gen: gen)
         }
     }
 
@@ -857,8 +859,10 @@ final class SearchModel {
         return (totals, shown)
     }
 
+    /// `compared`: files that went into the comparison (not folders, empty files, or files of
+    /// projects and backups).
     private func finishDuplicates(_ found: [Row], search: DuplicateSearch?, totals: DuplicateTotals,
-                                  stats: ScanStats, elapsed: TimeInterval, gen: Int) {
+                                  stats: ScanStats, compared: Int, elapsed: TimeInterval, gen: Int) {
         guard gen == generation else { return }
         rows = found
         duplicateSearch = search
@@ -872,6 +876,14 @@ final class SearchModel {
         progressText = nil
         searching = false
         task = nil
+        if totals.groups == 0, !stats.cancelled {
+            let folder = self.folder.map { FileManager.default.displayName(atPath: $0.path) } ?? ""
+            let leftOut = protectedLeftOut
+            // After this pass, so the window shows the finished search behind the notice.
+            Task { @MainActor in
+                Dialogs.noDuplicates(compared: compared, in: folder, leftOut: leftOut)
+            }
+        }
     }
 
     /// "Remover todos os duplicados": every copy goes to the Trash, the oldest of each group

@@ -1,5 +1,7 @@
 /* Acha.i — English. Keys are the Portuguese source texts; checked by scripts/conferir-traducoes.py */
 
+"%@ arquivos dentro de projetos e backups não entram na comparação, para não serem removidos por engano." = "%@ files inside projects and backups are not compared, so they are never removed by mistake.";
+"%@ arquivos foram comparados em “%@”." = "%1$@ files were compared in “%2$@”.";
 "%@ cópias foram para a Lixeira." = "%@ copies were moved to the Trash.";
 "%@ de projetos e backups ficaram de fora" = "%@ in projects and backups were left out";
 "%@ e mais %@" = "%1$@ and %2$@ more";
@@ -14,6 +16,8 @@
 "%@ serão liberados quando a Lixeira for limpa." = "%@ will be freed when the Trash is emptied.";
 "(padrão)" = "(default)";
 "*.PDF, A*.PDF, jogo.*" = "*.PDF, A*.PDF, game.*";
+"1 arquivo dentro de projetos e backups não entra na comparação, para não ser removido por engano." = "1 file inside projects and backups is not compared, so it is never removed by mistake.";
+"1 arquivo foi comparado em “%@”." = "1 file was compared in “%@”.";
 "1 cópia foi para a Lixeira." = "1 copy was moved to the Trash.";
 "1 item" = "1 item";
 "1 não foi tocada:" = "1 was left alone:";
@@ -171,6 +175,7 @@
 "Na primeira vez o Acha.i lê os discos para anotar onde estão os arquivos com etiqueta. Depois, a busca por etiqueta é instantânea." = "The first time, Acha.i reads the disks to note where the tagged files are. After that, searching by tag is instant.";
 "Nada copiado ainda. Os arquivos que você copiar ou recortar, aqui ou em outros apps, aparecem nesta lista." = "Nothing copied yet. Files you copy or cut, here or in other apps, show up in this list.";
 "Navegar" = "Browsing";
+"Nenhum arquivo duplicado encontrado." = "No duplicate files found.";
 "Nenhum arquivo duplicado · comparou %@ arquivos em %@ s" = "No duplicate files · compared %1$@ files in %2$@ s";
 "Nenhum computador compartilhando pastas foi encontrado." = "No computer sharing folders was found.";
 "Nenhuma pasta chamada “%@” foi encontrada." = "No folder named “%@” was found.";
