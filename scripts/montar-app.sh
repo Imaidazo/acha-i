@@ -11,9 +11,13 @@ set -euo pipefail
 cd "${0:A:h}/.."
 
 # ACHAI_UNIVERSAL=1 builds for both Apple silicon and Intel Macs (for copying to other Macs).
+# Its work folder stays on the internal disk: the build creates cache files of 8 and 17 GB
+# that APFS keeps sparse (almost nothing on disk), but HFS+ — the external disk — fills with
+# zeros (25 GB on Sys B), and building there stalled.
 if [[ "${ACHAI_UNIVERSAL:-}" == 1 ]]; then
-  swift build -c release --product AchaI --arch arm64 --arch x86_64
-  BIN=.build/apple/Products/Release/AchaI
+  SCRATCH="$HOME/Library/Caches/acha-i-universal"
+  swift build -c release --product AchaI --arch arm64 --arch x86_64 --scratch-path "$SCRATCH"
+  BIN="$SCRATCH/apple/Products/Release/AchaI"
 else
   swift build -c release --product AchaI
   BIN=.build/release/AchaI
