@@ -74,7 +74,7 @@ enum Dialogs {
 
     static func reportDuplicateRemoval(_ out: Duplicates.Removal) {
         if autoConfirm {
-            print("removidas=\(out.removed) liberados=\(out.freed) puladas=\(out.skipped) parou=\(out.stopped) sobraram=\(out.remaining.count)")
+            print("removidas=\(out.removed) liberados=\(out.freed) puladas=\(out.skipped) parou=\(out.stopped)")
             return
         }
         let alert = NSAlert()

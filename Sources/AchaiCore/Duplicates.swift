@@ -138,25 +138,31 @@ public enum Duplicates {
     /// the search only found candidates — and goes to the Trash, never deleted for good.
     /// `remove` does the removal (the Trash in the app) and returns false if it failed.
     public static func removeCopies<Groups: Sequence>(
-        in groups: Groups, remove: (URL, URL) -> Bool, progress: (Removal) -> Void = { _ in }
+        in groups: Groups, remove: (URL, URL) -> Bool, progress: (Removal) -> Void = { _ in },
+        left: (([URL]) -> Void)? = nil
     ) -> Removal where Groups.Element == [URL] {
         var out = Removal()
+        // Groups still holding duplicates go to `left` when given (to disk, in the app), so
+        // they do not pile up here either.
+        let keepGroup: ([URL]) -> Void = { group in
+            if let left { left(group) } else { out.remaining.append(group) }
+        }
         let protected = ProtectedPlaces()
         for group in groups {
             // Stopped: the groups not reached are still duplicates, and stay on the list.
-            if out.stopped || Task.isCancelled { out.stopped = true; out.remaining.append(group); continue }
+            if out.stopped || Task.isCancelled { out.stopped = true; keepGroup(group); continue }
             defer { out.groupsDone += 1; progress(out) }
             let present = group.filter { FileManager.default.fileExists(atPath: $0.path) }
             for gone in group where !present.contains(gone) { out.skip(gone, .gone) }
             guard let keep = original(of: present) else { continue }
-            var left = [keep]
+            var staying = [keep]
             for copy in present where copy != keep {
                 // Checked again here, whatever the list says: the last word before a file goes.
-                if protected.root(of: copy) != nil { out.skip(copy, .protected); left.append(copy); continue }
-                if sameFile(copy, keep) { out.skip(copy, .sameFile); left.append(copy); continue }
+                if protected.root(of: copy) != nil { out.skip(copy, .protected); staying.append(copy); continue }
+                if sameFile(copy, keep) { out.skip(copy, .sameFile); staying.append(copy); continue }
                 switch identical(copy, keep) {
-                case nil: out.skip(copy, .unreadable); left.append(copy)
-                case false?: out.skip(copy, .changed); left.append(copy)
+                case nil: out.skip(copy, .unreadable); staying.append(copy)
+                case false?: out.skip(copy, .changed); staying.append(copy)
                 case true?:
                     let size = Int64((try? copy.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
                     if remove(copy, keep) {
@@ -164,11 +170,11 @@ public enum Duplicates {
                         out.freed += size
                     } else {
                         out.skip(copy, .unreadable)
-                        left.append(copy)
+                        staying.append(copy)
                     }
                 }
             }
-            if left.count > 1 { out.remaining.append(left) }
+            if staying.count > 1 { keepGroup(staying) }
         }
         return out
     }

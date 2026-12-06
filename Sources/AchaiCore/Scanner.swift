@@ -139,39 +139,49 @@ public enum Scanner {
             return stats
         }
 
-        for case let url as URL in walker {
-            if stats.examined & 0x3FF == 0, Task.isCancelled {
-                stats.cancelled = true
-                break
-            }
-            stats.examined += 1
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            let isDirectory = values?.isDirectory ?? false
+        // The system's temporary objects for each item (its URL, the details read) are let go
+        // every thousand items; left to the end of the walk they added up to hundreds of MB.
+        var finished = false
+        while !finished {
+            autoreleasepool {
+                for _ in 0..<1000 {
+                    guard let url = walker.nextObject() as? URL else { finished = true; return }
+                    if stats.examined & 0x3FF == 0, Task.isCancelled {
+                        stats.cancelled = true
+                        finished = true
+                        return
+                    }
+                    stats.examined += 1
+                    let values = try? url.resourceValues(forKeys: Set(keys))
+                    let isDirectory = values?.isDirectory ?? false
 
-            if isDirectory {
-                let path = url.path
-                let name = url.lastPathComponent
-                if otherVolumes.contains(path) || isOtherAccountPrivate(path, home: home)
-                    || (!options.includeSystem
-                        && (developerFolders.contains(name) || isSystemPath(path))) {
-                    walker.skipDescendants()
-                    continue
+                    if isDirectory {
+                        let path = url.path
+                        let name = url.lastPathComponent
+                        if otherVolumes.contains(path) || isOtherAccountPrivate(path, home: home)
+                            || (!options.includeSystem
+                                && (developerFolders.contains(name) || isSystemPath(path))) {
+                            walker.skipDescendants()
+                            continue
+                        }
+                    }
+
+                    if let tag = options.tag,
+                       !(values?.tagNames ?? []).contains(where: { Pattern.sameName($0, tag) }) {
+                        continue
+                    }
+                    if pattern.matches(url.lastPathComponent) {
+                        let extra = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                        onMatch(Match(
+                            url: url,
+                            isDirectory: isDirectory && !(values?.isPackage ?? false),
+                            size: extra?.fileSize.map(Int64.init),
+                            modified: extra?.contentModificationDate,
+                            tags: options.readTags ? values?.tagNames ?? [] : []
+                        ))
+                    }
+        
                 }
-            }
-
-            if let tag = options.tag,
-               !(values?.tagNames ?? []).contains(where: { Pattern.sameName($0, tag) }) {
-                continue
-            }
-            if pattern.matches(url.lastPathComponent) {
-                let extra = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-                onMatch(Match(
-                    url: url,
-                    isDirectory: isDirectory && !(values?.isPackage ?? false),
-                    size: extra?.fileSize.map(Int64.init),
-                    modified: extra?.contentModificationDate,
-                    tags: options.readTags ? values?.tagNames ?? [] : []
-                ))
             }
         }
         stats.unreadable = unreadable.count
