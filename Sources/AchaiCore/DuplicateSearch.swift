@@ -19,6 +19,10 @@ public final class DuplicateSearch: @unchecked Sendable {
         /// Space freed by keeping one file per group.
         public var bytes: Int64 = 0
         public var stopped = false
+        /// Fingerprints taken from the index instead of reading the file.
+        public var reused = 0
+        /// Fingerprints read from disk (new or changed files, or no index).
+        public var read = 0
     }
 
     public let folder: URL
@@ -31,8 +35,17 @@ public final class DuplicateSearch: @unchecked Sendable {
     /// Where each group starts in the results file, to show the biggest first.
     private var index: [(size: Int64, offset: UInt64, count: Int32)] = []
     private static let headSize = 64 * 1024
+    /// Fingerprints of earlier searches, so unchanged files are not read again.
+    private let contentIndex: ContentIndex?
+    /// The folder searched: index entries under it that this search did not meet are gone.
+    private let root: String?
 
-    public init(budget: Int = 32 << 20, partitions: Int = 64) throws {
+    /// With an index, the partitions are the index's own (one partition of the search is one of
+    /// the index), so each can be written back, and cleaned, as soon as it is done.
+    public init(budget: Int = 32 << 20, partitions: Int = 64, index: ContentIndex? = nil, root: String? = nil) throws {
+        let partitions = index == nil ? partitions : ContentIndex.partitions
+        self.contentIndex = index
+        self.root = root.map(Self.realPath)
         Self.removeLeftovers()
         // The process number in the name tells, later, whether its owner is still running.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -79,12 +92,17 @@ public final class DuplicateSearch: @unchecked Sendable {
     @discardableResult
     public func run(progress: (Int) -> Void = { _ in }) -> Summary {
         partitions.forEach { $0.close() }
+        contentIndex?.gate.lock()
+        defer { contentIndex?.gate.unlock() }
         var done = 0
         for partition in partitions {
             if Task.isCancelled { summary.stopped = true; break }
             // Temporary system objects (open files, paths) are let go after each partition, or
             // a long run keeps them all until it ends.
             done += autoreleasepool { process(partition.url, level: 0) }
+            // Cleaned only after a partition went all the way: a stop halfway leaves entries not
+            // yet met that are still good.
+            contentIndex?.flush(prune: Task.isCancelled ? nil : root)
             try? FileManager.default.removeItem(at: partition.url)
             progress(done)
         }
@@ -131,7 +149,7 @@ public final class DuplicateSearch: @unchecked Sendable {
     private func compare(_ files: [Record], level: Int) {
         var current = files
         if level == 0 {
-            current = Self.keyed(current, by: Self.headHash)
+            current = keyed(current, whole: false)
         }
         var needWhole: [Record] = []
         for group in Self.grouped(current) {
@@ -142,17 +160,43 @@ public final class DuplicateSearch: @unchecked Sendable {
             }
         }
         if !needWhole.isEmpty, !Task.isCancelled {
-            for group in Self.grouped(Self.keyed(needWhole, by: Self.fullHash)) {
+            for group in Self.grouped(keyed(needWhole, whole: true)) {
                 emit(group.map(\.path), size: group[0].size)
             }
         }
     }
 
-    /// The records with their key replaced by `key` of the file, read in the best order for the
-    /// disk. Unreadable files are left out rather than called duplicates.
-    private static func keyed(_ records: [Record], by key: @Sendable (URL) -> Data?) -> [Record] {
-        let keys = ReadOrder.keys(of: records.map(\.path), key)
-        return zip(records, keys).compactMap { r, k in k.map { Record(size: r.size, key: [UInt8]($0), path: r.path) } }
+    /// The records with their key replaced by the fingerprint of the file's first block (or of
+    /// all of it): from the index when the file is unchanged, else read — in the best order for
+    /// the disk. Unreadable files are left out rather than called duplicates.
+    private func keyed(_ records: [Record], whole: Bool) -> [Record] {
+        var out = [Record?](repeating: nil, count: records.count)
+        var prints = [Fingerprint?](repeating: nil, count: records.count)
+        var toRead: [Int] = []
+        for (i, r) in records.enumerated() {
+            if let contentIndex, let print = Fingerprint.of(r.path) {
+                prints[i] = print
+                if let e = contentIndex.entry(r.path, size: r.size, now: print), let k = whole ? e.whole : e.head {
+                    out[i] = Record(size: r.size, key: [UInt8](k), path: r.path)
+                    continue
+                }
+            }
+            toRead.append(i)
+        }
+        summary.reused += records.count - toRead.count
+        summary.read += toRead.count
+        let keys = ReadOrder.keys(of: toRead.map { records[$0].path }, whole ? Self.fullHash : Self.headHash)
+        for (j, i) in toRead.enumerated() {
+            guard let k = keys[j] else { continue }
+            let r = records[i]
+            out[i] = Record(size: r.size, key: [UInt8](k), path: r.path)
+            // The fingerprint was taken before reading: a file changed meanwhile will not match
+            // it next time, and is read again.
+            if let print = prints[i] {
+                contentIndex?.store(r.path, print: print, head: whole ? nil : k, whole: whole ? k : nil)
+            }
+        }
+        return out.compactMap { $0 }
     }
 
     /// Records sharing size and key, two or more each.
@@ -192,7 +236,7 @@ public final class DuplicateSearch: @unchecked Sendable {
         var pending: [Record] = []
         func drain() {
             autoreleasepool {
-                for r in Self.keyed(pending, by: level == 0 ? Self.headHash : Self.fullHash) {
+                for r in keyed(pending, whole: level != 0) {
                     let bucket = Self.mix(UInt64(bitPattern: r.size) ^ r.key.prefix(8).reduce(0) { $0 << 8 | UInt64($1) })
                     writers[Int(bucket % UInt64(parts))].write(r)
                 }
@@ -288,6 +332,15 @@ public final class DuplicateSearch: @unchecked Sendable {
             hasher.update(data: chunk)
         }
         return Data(hasher.finalize())
+    }
+
+    /// A folder by the name the walk reports for what is inside it: /private/var/… for /var/…,
+    /// the target for a link. (URL's resolvingSymlinksInPath drops /private, and then no path
+    /// of the walk starts with it.)
+    public static func realPath(_ path: String) -> String {
+        guard let resolved = realpath(path, nil) else { return path }
+        defer { free(resolved) }
+        return String(cString: resolved)
     }
 
     /// Spreads numbers evenly over the partitions (splitmix64).

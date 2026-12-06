@@ -1,3 +1,4 @@
+import AchaiCore
 import SwiftUI
 
 /// Preferences, kept in UserDefaults. The keys are read wherever the app needs them, so a
@@ -145,6 +146,7 @@ struct AdvancedSettings: View {
     @AppStorage(Pref.includeSystemByDefault) private var includeSystem = false
     @AppStorage(Pref.historyOn) private var historyOn = true
     @AppStorage(Pref.historySize) private var historySize = 10
+    @State private var indexSize = ContentIndex.standard.bytesOnDisk
 
     var body: some View {
         Form {
@@ -158,6 +160,18 @@ struct AdvancedSettings: View {
             }
             .disabled(!historyOn)
             Text("Guarda os arquivos copiados ou recortados, no Acha.i ou em outros apps, para colar de novo depois. Guarda só o caminho dos arquivos, nunca o conteúdo.")
+                .font(.callout).foregroundStyle(.secondary)
+            Divider()
+            HStack {
+                Text("Índice de duplicados: \(ByteCountFormatter.string(fromByteCount: indexSize, countStyle: .file))")
+                Spacer()
+                Button("Apagar") {
+                    ContentIndex.standard.clear()
+                    indexSize = ContentIndex.standard.bytesOnDisk
+                }
+                .disabled(indexSize == 0)
+            }
+            Text("Guarda a impressão digital dos arquivos já comparados, para a próxima busca de duplicados ler só os novos ou modificados. Guarda só o caminho e a impressão digital, nunca o conteúdo. Apagar não remove nenhum arquivo seu.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .padding(20)

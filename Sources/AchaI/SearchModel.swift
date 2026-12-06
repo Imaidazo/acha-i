@@ -785,7 +785,9 @@ final class SearchModel {
         let start = Date()
 
         task = Task.detached(priority: .userInitiated) { [weak self] in
-            guard let search = try? DuplicateSearch() else {
+            // Fingerprints of earlier searches spare reading the files that did not change; the
+            // folder walked lets the index forget files deleted from it.
+            guard let search = try? DuplicateSearch(index: .standard, root: fromResults == nil ? root.path : nil) else {
                 await self?.finishDuplicates([], search: nil, totals: DuplicateTotals(), stats: ScanStats(), elapsed: 0, gen: gen)
                 return
             }
@@ -825,6 +827,7 @@ final class SearchModel {
                 Task { @MainActor in self?.progressText = String(localized: "Comparando \(total.formatted()) arquivos… \(done.formatted()) vistos") }
             }
             phase("comparação")
+            if timing { print("índice: reaproveitou \(summary.reused), leu \(summary.read)") }
             let (totals, found) = SearchModel.duplicatePage(search)
             phase("linhas")
             stats.examined = max(stats.examined, listed)

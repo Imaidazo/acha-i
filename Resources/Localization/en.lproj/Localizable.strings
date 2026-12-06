@@ -39,6 +39,7 @@
 "Apagar de vez tudo o que está na Lixeira (pede confirmação)" = "Permanently delete everything in the Trash (asks first)";
 "Apagar de vez" = "Delete Permanently";
 "Apagar manda para a Lixeira. Na Lixeira do Acha.i, Devolver põe o item de volta no lugar de onde saiu, e Limpar apaga tudo de vez, sempre perguntando antes." = "Deleting moves to the Trash. In Acha.i’s Trash, Put Back returns the item to where it came from, and Empty deletes everything for good, always asking first.";
+"Apagar" = "Clear";
 "Aplicar aos demais" = "Apply to all";
 "App" = "App";
 "As etiquetas são as do Finder. Ponha ou tire pelo botão direito › Etiquetas; clique numa etiqueta na barra lateral para ver tudo o que a tem, ou arraste arquivos até ela." = "Tags are Finder’s. Add or remove them with right-click › Tags; click a tag in the sidebar to see everything that has it, or drag files onto it.";
@@ -119,6 +120,7 @@
 "Geral" = "General";
 "Gerenciador de arquivos com a busca do MS-DOS." = "A file manager with MS-DOS-style search.";
 "Grupo" = "Group";
+"Guarda a impressão digital dos arquivos já comparados, para a próxima busca de duplicados ler só os novos ou modificados. Guarda só o caminho e a impressão digital, nunca o conteúdo. Apagar não remove nenhum arquivo seu." = "Keeps the fingerprint of files already compared, so the next search for duplicates reads only new or changed ones. Keeps only the path and the fingerprint, never the contents. Clearing it does not remove any of your files.";
 "Guarda os arquivos copiados ou recortados, no Acha.i ou em outros apps, para colar de novo depois. Guarda só o caminho dos arquivos, nunca o conteúdo." = "Keeps the files you copy or cut, in Acha.i or in other apps, to paste them again later. Only the file paths are kept, never their contents.";
 "Guardar o histórico da área de transferência" = "Keep clipboard history";
 "Imprimir…" = "Print…";
@@ -296,6 +298,7 @@
 "Área de transferência e etiquetas" = "Clipboard and tags";
 "Ícones (⌘1), Lista (⌘2) ou Colunas com pré-visualização (⌘3)" = "Icons (⌘1), List (⌘2) or Columns with preview (⌘3)";
 "Ícones" = "Icons";
+"Índice de duplicados: %@" = "Duplicates index: %@";
 "Última pasta aberta" = "Last folder opened";
 "Último acesso" = "Last opened";
 "é o mesmo arquivo no disco (link)" = "is the same file on disk (link)";

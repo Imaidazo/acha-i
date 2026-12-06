@@ -129,4 +129,67 @@ import Testing
     @Test func theInternalDiskIsSolidState() {
         #expect(ReadOrder.isSolidState(NSHomeDirectory()))
     }
+
+    // MARK: Content index
+
+    func indexed(_ root: URL, _ index: ContentIndex) throws -> DuplicateSearch {
+        let s = try DuplicateSearch(index: index, root: root.path)
+        let files = (fm.enumerator(at: root, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
+        for url in files {
+            s.add(url.path, size: Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0))
+        }
+        s.run()
+        return s
+    }
+
+    func newIndex() -> ContentIndex {
+        ContentIndex(folder: fm.temporaryDirectory.appendingPathComponent("achai-indice-\(UUID().uuidString)"))
+    }
+
+    /// The second search reads nothing and finds the same groups — also with a new
+    /// ContentIndex over the same folder (another launch of Acha.i).
+    @Test func secondSearchReadsNothing() throws {
+        let (root, files) = try tree(); defer { try? fm.removeItem(at: root) }
+        let index = newIndex(); defer { try? fm.removeItem(at: index.folder) }
+        let expected = normalized(Duplicates.find(in: files), root)
+        let first = try indexed(root, index)
+        #expect(normalized(Array(first.groups()), root) == expected)
+        #expect(first.summary.read > 0 && first.summary.reused == 0)
+        let second = try indexed(root, ContentIndex(folder: index.folder))
+        #expect(normalized(Array(second.groups()), root) == expected)
+        #expect(second.summary.read == 0)
+        #expect(second.summary.reused == first.summary.read)
+    }
+
+    /// A file rewritten with other contents of the same size is read again, and leaves its group.
+    @Test func aChangedFileIsReadAgain() throws {
+        let (root, _) = try tree(); defer { try? fm.removeItem(at: root) }
+        let index = newIndex(); defer { try? fm.removeItem(at: index.folder) }
+        _ = try indexed(root, index)
+        let foto = root.appendingPathComponent("b/foto.jpg")
+        try Data(repeating: 2, count: 5_000).write(to: foto)
+        let again = try indexed(root, index)
+        #expect(again.summary.read >= 1)
+        #expect(!Array(again.groups()).contains { $0.contains { $0.path.hasSuffix("b/foto.jpg") } })
+    }
+
+    /// A file deleted since leaves the index after the next search of its folder.
+    @Test func aDeletedFileLeavesTheIndex() throws {
+        let (root, _) = try tree(); defer { try? fm.removeItem(at: root) }
+        let index = newIndex(); defer { try? fm.removeItem(at: index.folder) }
+        _ = try indexed(root, index)
+        let gone = DuplicateSearch.realPath(root.path) + "/e/trio.txt"
+        let size = Int64(4)
+        #expect(index.entry(gone, size: size, now: Fingerprint.of(gone)!) != nil)
+        index.flush(prune: nil)
+        try fm.removeItem(atPath: gone)
+        _ = try indexed(root, index)
+        // Nobody asked about it this time: it is no longer in the file on disk.
+        let reopened = ContentIndex(folder: index.folder)
+        let fake = Fingerprint(size: size, modified: 0, changed: 0, inode: 0)
+        reopened.store("/nada", print: fake)   // loads the partition
+        #expect(reopened.entry(gone, size: size, now: fake) == nil)
+        #expect(!reopened.knows(gone, size: size))
+    }
 }
