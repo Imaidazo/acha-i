@@ -209,4 +209,27 @@ import Testing
         #expect(out.removed == 4)
         #expect(out.remaining.count == 6)
     }
+
+    /// One file against many copies at once (more than one batch of 32): each answer is its own.
+    @Test func oneFileAgainstManyCopies() throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        let data = Data((0..<2_500_000).map { UInt8($0 % 251) })
+        let keep = root.appendingPathComponent("keep")
+        try data.write(to: keep)
+        var copies: [URL] = []
+        for i in 0..<40 {
+            var d = data
+            if i == 5 { d[2_400_000] ^= 1 }        // differs late, past the first megabyte
+            if i == 37 { d = d.prefix(100) }       // other size
+            let url = root.appendingPathComponent("c\(i)")
+            try d.write(to: url)
+            copies.append(url)
+        }
+        copies.append(root.appendingPathComponent("nada"))   // does not exist
+        let answers = Duplicates.identical(keep, to: copies)
+        #expect(answers.count == 41)
+        for i in 0..<40 where i != 5 && i != 37 { #expect(answers[i] == true) }
+        #expect(answers[5] == false && answers[37] == false)
+        #expect(answers[40] == nil)
+    }
 }

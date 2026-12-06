@@ -112,4 +112,21 @@ import Testing
         #expect(!fm.fileExists(atPath: dead.path))
         #expect(fm.fileExists(atPath: alive.path))
     }
+
+    /// Physical order, parallel reads or the listed order: the same answer for every file.
+    @Test func everyReadOrderGivesTheSameAnswers() throws {
+        let (root, files) = try tree(); defer { try? fm.removeItem(at: root) }
+        let paths = files.map(\.path) + [root.appendingPathComponent("nao-existe").path]
+        let listed = ReadOrder.keys(of: paths, order: .asListed, DuplicateSearch.fullHash)
+        #expect(ReadOrder.keys(of: paths, order: .physical, DuplicateSearch.fullHash) == listed)
+        #expect(ReadOrder.keys(of: paths, order: .parallel, DuplicateSearch.fullHash) == listed)
+        #expect(listed.last! == nil)
+        // An empty file has no place on the disk; a 200 KB one does.
+        let big = try #require(files.first { $0.lastPathComponent == "grande1" })
+        #expect(ReadOrder.physicalOffset(big.path) != .max)
+    }
+
+    @Test func theInternalDiskIsSolidState() {
+        #expect(ReadOrder.isSolidState(NSHomeDirectory()))
+    }
 }

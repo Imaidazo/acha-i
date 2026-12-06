@@ -156,11 +156,17 @@ public enum Duplicates {
             for gone in group where !present.contains(gone) { out.skip(gone, .gone) }
             guard let keep = original(of: present) else { continue }
             var staying = [keep]
+            var candidates: [URL] = []
             for copy in present where copy != keep {
                 // Checked again here, whatever the list says: the last word before a file goes.
                 if protected.root(of: copy) != nil { out.skip(copy, .protected); staying.append(copy); continue }
                 if sameFile(copy, keep) { out.skip(copy, .sameFile); staying.append(copy); continue }
-                switch identical(copy, keep) {
+                candidates.append(copy)
+            }
+            // The file that stays is read once against all its copies, not once per copy.
+            let answers = autoreleasepool { identical(keep, to: candidates) }
+            for (copy, answer) in zip(candidates, answers) {
+                switch answer {
                 case nil: out.skip(copy, .unreadable); staying.append(copy)
                 case false?: out.skip(copy, .changed); staying.append(copy)
                 case true?:
@@ -181,23 +187,65 @@ public enum Duplicates {
 
     /// Byte-by-byte comparison (no hash involved). nil when either file cannot be read.
     public static func identical(_ a: URL, _ b: URL) -> Bool? {
-        guard let ha = try? FileHandle(forReadingFrom: a), let hb = try? FileHandle(forReadingFrom: b) else { return nil }
-        defer { try? ha.close(); try? hb.close() }
-        let sizeA = (try? a.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-        let sizeB = (try? b.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-        guard let sizeA, sizeA == sizeB else { return sizeA == nil || sizeB == nil ? nil : false }
-        while true {
-            // read() answers nil at the end of the file; only a thrown error means unreadable.
-            let ca: Data, cb: Data
-            do {
-                ca = try ha.read(upToCount: 1 << 20) ?? Data()
-                cb = try hb.read(upToCount: 1 << 20) ?? Data()
-            } catch {
-                return nil
+        identical(a, to: [b])[0]
+    }
+
+    /// Byte-by-byte comparison of several copies with one file, reading that file once for up
+    /// to 32 copies at a time — a group of ten copies used to read it ten times. For each copy:
+    /// true, false (different), or nil (could not be read).
+    public static func identical(_ keep: URL, to copies: [URL]) -> [Bool?] {
+        var answers = [Bool?](repeating: nil, count: copies.count)
+        let keepSize = fileSize(keep)
+        for start in stride(from: 0, to: copies.count, by: 32) {
+            let batch = start..<min(start + 32, copies.count)
+            guard let keepSize, let hk = try? FileHandle(forReadingFrom: keep) else { continue }
+            skipCache(hk)
+            var open: [(Int, FileHandle)] = []
+            for i in batch {
+                guard let size = fileSize(copies[i]) else { continue }
+                if size != keepSize { answers[i] = false; continue }
+                guard let h = try? FileHandle(forReadingFrom: copies[i]) else { continue }
+                skipCache(h)
+                open.append((i, h))
             }
-            if ca != cb { return false }
-            if ca.isEmpty { return true }
+            var alive = open
+            while !alive.isEmpty {
+                autoreleasepool {
+                    // read() answers nil at the end of the file; only a thrown error means unreadable.
+                    let chunk: Data
+                    do { chunk = try hk.read(upToCount: 1 << 20) ?? Data() } catch {
+                        alive.forEach { answers[$0.0] = nil }
+                        alive = []
+                        return
+                    }
+                    var still: [(Int, FileHandle)] = []
+                    for (i, h) in alive {
+                        do {
+                            let other = try h.read(upToCount: 1 << 20) ?? Data()
+                            if other != chunk { answers[i] = false }
+                            else if chunk.isEmpty { answers[i] = true }
+                            else { still.append((i, h)) }
+                        } catch {
+                            answers[i] = nil
+                        }
+                    }
+                    alive = still
+                }
+            }
+            try? hk.close()
+            open.forEach { try? $0.1.close() }
         }
+        return answers
+    }
+
+    static func fileSize(_ url: URL) -> Int? {
+        (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+    }
+
+    /// Reads that go around the system's disk cache: going through thousands of files once must
+    /// not push out what the other apps keep there (and measurements stay honest).
+    static func skipCache(_ handle: FileHandle) {
+        _ = fcntl(handle.fileDescriptor, F_NOCACHE, 1)
     }
 
     /// Two names for the same data on disk (hard link): removing one frees nothing.

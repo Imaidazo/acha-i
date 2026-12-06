@@ -110,11 +110,14 @@ public final class DuplicateSearch: @unchecked Sendable {
         Reader.parse(data) { records.append($0) }
         var byKey: [Data: [Int]] = [:]
         for (i, r) in records.enumerated() { byKey[r.groupKey, default: []].append(i) }
-        var tooMany: [Int] = []
+        var tooMany: [Int] = [], candidates: [Int] = []
         for members in byKey.values where members.count > 1 {
-            if Task.isCancelled { break }
-            if level < 2 && members.count > maxInMemory { tooMany += members; continue }
-            autoreleasepool { refine(members.map { records[$0] }, level: level) }
+            if level < 2 && members.count > maxInMemory { tooMany += members } else { candidates += members }
+        }
+        // All candidates of the partition are read together, not group by group (groups are
+        // mostly two or three files: nothing to put in order within them).
+        if !candidates.isEmpty, !Task.isCancelled {
+            autoreleasepool { compare(candidates.map { records[$0] }, level: level) }
         }
         if !tooMany.isEmpty {
             spill(level: level) { each in tooMany.forEach { each(records[$0]) } }
@@ -122,20 +125,41 @@ public final class DuplicateSearch: @unchecked Sendable {
         return records.count
     }
 
-    /// Compares, in memory, files that share this level's key, and writes the groups found.
-    private func refine(_ group: [Record], level: Int) {
-        let size = group[0].size
-        let paths = group.map(\.path)
+    /// Compares, in memory, files that share this level's key with another, and writes the
+    /// groups found: the first block where it was not compared yet, then the whole contents
+    /// of files bigger than that block.
+    private func compare(_ files: [Record], level: Int) {
+        var current = files
         if level == 0 {
-            for sameHead in Self.split(paths, by: Self.headHash) where sameHead.count > 1 {
-                if size <= Int64(Self.headSize) { emit(sameHead, size: size); continue }
-                for whole in Self.split(sameHead, by: Self.fullHash) where whole.count > 1 { emit(whole, size: size) }
-            }
-        } else if level == 1, size > Int64(Self.headSize) {
-            for whole in Self.split(paths, by: Self.fullHash) where whole.count > 1 { emit(whole, size: size) }
-        } else {
-            emit(paths, size: size)
+            current = Self.keyed(current, by: Self.headHash)
         }
+        var needWhole: [Record] = []
+        for group in Self.grouped(current) {
+            if level == 2 || group[0].size <= Int64(Self.headSize) {
+                emit(group.map(\.path), size: group[0].size)
+            } else {
+                needWhole += group
+            }
+        }
+        if !needWhole.isEmpty, !Task.isCancelled {
+            for group in Self.grouped(Self.keyed(needWhole, by: Self.fullHash)) {
+                emit(group.map(\.path), size: group[0].size)
+            }
+        }
+    }
+
+    /// The records with their key replaced by `key` of the file, read in the best order for the
+    /// disk. Unreadable files are left out rather than called duplicates.
+    private static func keyed(_ records: [Record], by key: @Sendable (URL) -> Data?) -> [Record] {
+        let keys = ReadOrder.keys(of: records.map(\.path), key)
+        return zip(records, keys).compactMap { r, k in k.map { Record(size: r.size, key: [UInt8]($0), path: r.path) } }
+    }
+
+    /// Records sharing size and key, two or more each.
+    private static func grouped(_ records: [Record]) -> [[Record]] {
+        var byKey: [Data: [Record]] = [:]
+        for r in records { byKey[r.groupKey, default: []].append(r) }
+        return byKey.values.filter { $0.count > 1 }
     }
 
     /// A partition bigger than the ceiling: first drop the files whose size nobody else has
@@ -164,16 +188,23 @@ public final class DuplicateSearch: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: sub) }
         guard let writers = try? (0..<parts).map({ try Writer(sub.appendingPathComponent("p\($0)")) }) else { return }
+        // Read in batches, each in the best order for the disk.
+        var pending: [Record] = []
+        func drain() {
+            autoreleasepool {
+                for r in Self.keyed(pending, by: level == 0 ? Self.headHash : Self.fullHash) {
+                    let bucket = Self.mix(UInt64(bitPattern: r.size) ^ r.key.prefix(8).reduce(0) { $0 << 8 | UInt64($1) })
+                    writers[Int(bucket % UInt64(parts))].write(r)
+                }
+            }
+            pending.removeAll(keepingCapacity: true)
+        }
         feed { r in
             if Task.isCancelled { return }
-            autoreleasepool {
-                let url = URL(fileURLWithPath: r.path)
-                // Unreadable files are left out rather than called duplicates.
-                guard let key = level == 0 ? Self.headHash(url) : Self.fullHash(url) else { return }
-                let bucket = Self.mix(UInt64(bitPattern: r.size) ^ key.prefix(8).reduce(0) { $0 << 8 | UInt64($1) })
-                writers[Int(bucket % UInt64(parts))].write(Record(size: r.size, key: [UInt8](key), path: r.path))
-            }
+            pending.append(r)
+            if pending.count >= 4096 { drain() }
         }
+        if !Task.isCancelled { drain() }
         writers.forEach { $0.close() }
         for w in writers where !Task.isCancelled {
             _ = autoreleasepool { process(w.url, level: level + 1) }
@@ -235,17 +266,19 @@ public final class DuplicateSearch: @unchecked Sendable {
 
     // MARK: Keys
 
-    static func headHash(_ url: URL) -> Data? {
+    @Sendable static func headHash(_ url: URL) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
+        Duplicates.skipCache(handle)
         let head: Data?
         do { head = try handle.read(upToCount: headSize) } catch { return nil }
         return Data(SHA256.hash(data: head ?? Data()))
     }
 
-    static func fullHash(_ url: URL) -> Data? {
+    @Sendable static func fullHash(_ url: URL) -> Data? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
+        Duplicates.skipCache(handle)
         var hasher = SHA256()
         while true {
             // read() answers nil at the end of the file; only a thrown error means unreadable.
@@ -255,15 +288,6 @@ public final class DuplicateSearch: @unchecked Sendable {
             hasher.update(data: chunk)
         }
         return Data(hasher.finalize())
-    }
-
-    private static func split(_ paths: [String], by key: (URL) -> Data?) -> [[String]] {
-        var buckets: [Data: [String]] = [:]
-        for path in paths {
-            // Unreadable files are left out rather than called duplicates.
-            if let k = autoreleasepool(invoking: { key(URL(fileURLWithPath: path)) }) { buckets[k, default: []].append(path) }
-        }
-        return Array(buckets.values)
     }
 
     /// Spreads numbers evenly over the partitions (splitmix64).
