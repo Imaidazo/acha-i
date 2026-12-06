@@ -38,11 +38,12 @@ struct ContentView: View {
                 Section("Discos") {
                     ForEach(volumes.filter { !$0.isEjectable || showExternal }) {
                         FolderTreeRow(node: $0, onClick: clickedInTree, onDrop: model.drop,
-                                      onEject: { model.eject($0, name: $1) }, expandedSet: $model.treeExpanded)
+                                      onEject: { model.eject($0, name: $1) }, expandedSet: $model.treeExpanded,
+                                      menuModel: model, version: model.treeVersion)
                     }
                     if showICloud, let iCloud = FolderNode.iCloudDrive() {
                         FolderTreeRow(node: iCloud, onClick: clickedInTree, onDrop: model.drop,
-                                      expandedSet: $model.treeExpanded)
+                                      expandedSet: $model.treeExpanded, menuModel: model, version: model.treeVersion)
                     }
                     // AirDrop is not a folder: it sends what is selected (or dropped on it).
                     if showAirDrop {
@@ -132,6 +133,11 @@ struct ContentView: View {
                 } onCancel: { model.sheet = nil }
             case .info(let url):
                 InfoSheet(url: url) { model.sheet = nil; model.navigate(to: $0) } onClose: { model.sheet = nil }
+            case .rename(let url):
+                NameSheet(title: String(localized: "Renomear “\(url.lastPathComponent)”"), action: String(localized: "Renomear"),
+                          initial: url.lastPathComponent) {
+                    model.rename(url, to: $0)
+                } onCancel: { model.sheet = nil }
             case .goToFolder:
                 NameSheet(title: String(localized: "Ir para a pasta"), action: String(localized: "Ir"), initial: "",
                           placeholder: String(localized: "Nome da pasta, por exemplo Documentos")) {
@@ -423,6 +429,13 @@ struct ContentView: View {
                     if let url = model.editingURL { model.finishRename(url, to: arg) }
                 case "duplicar": model.duplicate()
                 case "lixeira": model.trash()
+                case "arvore-renomear": model.startRename([URL(fileURLWithPath: arg)]); print("janelinha:", model.sheet.map { "\($0.id)" } ?? "nenhuma")
+                case "renomear-para": // renomear-para:<caminho>|<novo nome>
+                    let parts = arg.split(separator: "|").map(String.init)
+                    print("renomear:", model.rename(URL(fileURLWithPath: parts[0]), to: parts[1]) ?? "ok")
+                case "arvore-lixeira": model.trash([URL(fileURLWithPath: arg)])
+                case "essencial": print("essencial:", arg, SearchModel.isEssential(URL(fileURLWithPath: arg)))
+                case "pasta": print("pasta aberta:", model.folder?.path ?? "-", "· versão da árvore:", model.treeVersion)
                 case "sel-tudo": model.selection = Set(model.rows.map(\.url))
                 case "ocupado": print("ocupado:", Date().timeIntervalSince1970, model.busy ?? "-")
                 case "lixeira-ver": model.navigate(to: Trash.home)
@@ -444,6 +457,11 @@ struct FolderTreeRow: View {
     /// When given, which folders are open is kept outside (the main tree follows the folder on
     /// screen); otherwise each row remembers it by itself (the "Copiar para" picker).
     var expandedSet: Binding<Set<URL>>?
+    /// The main tree: its folders get the list's right-click menu. (Not in the "Copiar para"
+    /// picker.)
+    var menuModel: SearchModel?
+    /// SearchModel.treeVersion: when it changes, open folders read their subfolders again.
+    var version = 0
     @State private var localExpanded = false
 
     private var isExpanded: Binding<Bool> {
@@ -457,7 +475,10 @@ struct FolderTreeRow: View {
     var body: some View {
         DisclosureGroup(isExpanded: isExpanded) {
             if let children = node.children {
-                ForEach(children) { FolderTreeRow(node: $0, onClick: onClick, onDrop: onDrop, expandedSet: expandedSet) }
+                ForEach(children) {
+                    FolderTreeRow(node: $0, onClick: onClick, onDrop: onDrop, expandedSet: expandedSet,
+                                  menuModel: menuModel, version: version)
+                }
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -480,13 +501,24 @@ struct FolderTreeRow: View {
                 if node.isEjectable, let onEject {
                     Button("Ejetar “\(node.name)”") { onEject(node.url, node.name) }
                 }
+                // Folders get the same menu as in the list; disks and iCloud Drive itself do not
+                // (no renaming or throwing them away).
+                if let menuModel, !node.isVolume, node.symbol == nil {
+                    RowMenu(model: menuModel, ids: [node.url], inTree: true)
+                }
             }
             .tag(node)
         }
         // Keyed by the node too: when a disk comes or goes the tree gets fresh nodes, and an
         // open one must read its folders again (otherwise it showed the spinner forever).
-        .task(id: [AnyHashable(ObjectIdentifier(node)), AnyHashable(isExpanded.wrappedValue)]) {
-            if isExpanded.wrappedValue { await node.loadChildren() }
+        .task(id: [AnyHashable(ObjectIdentifier(node)), AnyHashable(isExpanded.wrappedValue), AnyHashable(version)]) {
+            guard isExpanded.wrappedValue else { return }
+            if node.readAt != version, node.children != nil {
+                await node.reloadChildren()
+            } else {
+                await node.loadChildren()
+            }
+            node.readAt = version
         }
     }
 }
@@ -785,6 +817,8 @@ struct PreviewColumn: View {
 struct RowMenu: View {
     let model: SearchModel
     let ids: Set<URL>
+    /// A folder of the sidebar tree: no list-only items (copies, show in folder, put back).
+    var inTree = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -798,7 +832,7 @@ struct RowMenu: View {
                 }
                 Divider()
             }
-            if model.isDuplicates {
+            if model.isDuplicates, !inTree {
                 Button("Selecionar as cópias (manter a mais antiga de cada grupo)") { model.selectCopies() }
                 Divider()
             }
@@ -806,15 +840,16 @@ struct RowMenu: View {
             if rows.allSatisfy({ !$0.isDirectory }), let first = rows.first {
                 OpenWithMenu(file: first.url) { model.openWith($0, ids) }
             }
-            if model.isSearchResult, rows.count == 1, let row = rows.first {
+            if model.isSearchResult, !inTree, rows.count == 1, let row = rows.first {
                 Button("Mostrar na pasta") { model.revealInFolder(row.url) }
             }
-            if model.isTrash {
+            if model.isTrash, !inTree {
                 Button("Devolver") { model.putBack(ids) }
             }
             Divider()
             Button("Informações") { model.showInfo(ids) }
-            if rows.count == 1 {
+            let essential = rows.contains { SearchModel.isEssential($0.url) }
+            if rows.count == 1, !essential {
                 Button("Renomear") { model.startRename(ids) }
             }
             Button("Duplicar") { model.duplicate(ids) }
@@ -828,8 +863,10 @@ struct RowMenu: View {
             }
             Divider()
             Button("Copiar para…") { model.transfer(.copy, ids) }
-            Button("Mover para…") { model.transfer(.move, ids) }
-            if !model.isTrash {
+            if !essential {
+                Button("Mover para…") { model.transfer(.move, ids) }
+            }
+            if !model.isTrash || inTree, !essential {
                 Divider()
                 Button("Mover para a Lixeira") { model.trash(ids) }
             }

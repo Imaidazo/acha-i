@@ -16,6 +16,8 @@ final class FolderNode: Identifiable, Hashable {
     let symbol: String?
     /// nil until the folder has been opened once.
     private(set) var children: [FolderNode]?
+    /// The tree version its subfolders were read at (see SearchModel.treeVersion).
+    var readAt = -1
 
     init(url: URL, name: String? = nil, isVolume: Bool = false, isEjectable: Bool = false, symbol: String? = nil) {
         self.url = url

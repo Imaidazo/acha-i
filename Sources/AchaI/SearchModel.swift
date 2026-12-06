@@ -78,12 +78,15 @@ enum Sheet: Identifiable {
     case connectToServer
     case network
     case diskBusy(URL, String, [DiskHolder], refused: Bool)
+    /// Renaming something not in the list (a folder of the sidebar tree).
+    case rename(URL)
 
     var id: String {
         switch self {
         case .pickFolder(let mode, let urls): "pick-\(mode)-\(urls.count)"
         case .info(let url): "info-\(url.path)"
         case .createFolder(let url): "create-\(url.path)"
+        case .rename(let url): "rename-\(url.path)"
         case .goToFolder: "goto"
         case .connectToServer: "connect"
         case .network: "network"
@@ -165,6 +168,9 @@ final class SearchModel {
     var columnPath: [URL] = []
     /// Bumped when the disk changes under the folder on screen; columns reload on it.
     private(set) var refreshToken = 0
+    /// Goes up when folders were renamed, moved, created or thrown away here: open folders of the
+    /// sidebar tree read their subfolders again.
+    private(set) var treeVersion = 0
 
     private(set) var rows: [Row] = []
     private(set) var searching = false
@@ -441,7 +447,7 @@ final class SearchModel {
 
     func trash(_ ids: Set<URL>? = nil) {
         let urls = selectedRows(ids).map(\.url)
-        guard !urls.isEmpty, !isTrash else { return }
+        guard !urls.isEmpty, !isTrash, refusesEssential(urls) == false else { return }
         busy = String(localized: "Movendo para a Lixeira…")
         Task.detached(priority: .userInitiated) { [weak self] in
             let outcome = FileOps.trash(urls)
@@ -470,6 +476,7 @@ final class SearchModel {
             }
         }
         TrashLog.standard.forget(returned)
+        if !returned.isEmpty { treeVersion += 1 }
         if !failed.isEmpty { Dialogs.reportFailures(failed) }
         if !unknown.isEmpty {
             sheet = .pickFolder(.move, unknown)
@@ -482,6 +489,7 @@ final class SearchModel {
     func transfer(_ mode: FileOps.Mode, _ ids: Set<URL>? = nil) {
         let urls = selectedRows(ids).map(\.url)
         guard !urls.isEmpty else { return }
+        if mode == .move, refusesEssential(urls) { return }
         sheet = .pickFolder(mode, urls)
     }
 
@@ -509,6 +517,7 @@ final class SearchModel {
             do { last = try FileOps.duplicate(row.url) } catch { failed.append((row.url, error.localizedDescription)) }
         }
         if !failed.isEmpty { Dialogs.reportFailures(failed) }
+        treeVersion += 1
         if let last, !isSearchResult { pendingSelection = last; refresh() }
     }
 
@@ -1029,7 +1038,7 @@ final class SearchModel {
     /// Enter (or Renomear): the name turns into a text field, as in Finder.
     func beginRename(_ ids: Set<URL>? = nil) {
         let chosen = selectedRows(ids)
-        guard chosen.count == 1, let row = chosen.first, !isTrash else { return }
+        guard chosen.count == 1, let row = chosen.first, !isTrash, !refusesEssential([row.url]) else { return }
         editingURL = row.url
     }
 
@@ -1083,7 +1092,54 @@ final class SearchModel {
     // MARK: Rename, new folder, compress, open with, info, preview
 
     func startRename(_ ids: Set<URL>? = nil) {
+        let chosen = selectedRows(ids)
+        if refusesEssential(chosen.map(\.url)) { return }
+        // Not in the list (a folder of the tree): there is no row to edit in place.
+        if chosen.count == 1, let only = chosen.first, !rows.contains(where: { $0.url == only.url }) {
+            sheet = .rename(only.url)
+            return
+        }
         beginRename(ids)
+    }
+
+    /// Folders the menus never offer to rename, move or throw away: the home folder, the folders
+    /// above it, its standard folders (Mesa, Documentos, Downloads…, which Finder protects too)
+    /// and those at the top of the startup disk (Aplicativos, Sistema, Library…).
+    static func isEssential(_ url: URL) -> Bool {
+        let item = url.standardizedFileURL
+        let path = item.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let standard = ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", "Applications"]
+        return path == "/" || path == home || home.hasPrefix(path + "/")
+            || item.deletingLastPathComponent().path == "/"
+            || (item.deletingLastPathComponent().path == home && standard.contains(item.lastPathComponent))
+    }
+
+    /// Says so, and answers true, when the items include a folder the Mac needs where it is —
+    /// whether the order came from a menu or the keyboard.
+    private func refusesEssential(_ urls: [URL]) -> Bool {
+        guard let essential = urls.first(where: SearchModel.isEssential) else { return false }
+        Dialogs.inform(String(localized: "“\(FileManager.default.displayName(atPath: essential.path))” é uma pasta essencial do Mac: não pode ser renomeada, movida nem ir para a Lixeira."))
+        return true
+    }
+
+    /// After something was renamed, moved or thrown away: the open folder follows a rename, and
+    /// if it is gone the nearest folder still there opens instead.
+    private func followFolder(renamed old: URL? = nil, to new: URL? = nil) {
+        treeVersion += 1
+        guard let current = folder?.standardizedFileURL else { return }
+        if let old, let new {
+            let o = old.standardizedFileURL.path
+            if current.path == o || current.path.hasPrefix(o + "/") {
+                navigate(to: URL(fileURLWithPath: new.standardizedFileURL.path + current.path.dropFirst(o.count)))
+                return
+            }
+        }
+        var place = current
+        while !FileManager.default.fileExists(atPath: place.path), place.path != "/" {
+            place.deleteLastPathComponent()
+        }
+        if place != current { navigate(to: place) }
     }
 
     /// Returns an error message to show, or nil when done.
@@ -1092,6 +1148,7 @@ final class SearchModel {
             let renamed = try FileOps.rename(url, to: name)
             TagStore.shared.move(url, to: renamed)
             sheet = nil
+            followFolder(renamed: url, to: renamed)
             if isSearchResult {
                 if let i = rows.firstIndex(where: { $0.url == url }) { rows[i] = Row(url: renamed) }
                 selection = [renamed]
@@ -1116,6 +1173,7 @@ final class SearchModel {
         do {
             let created = try FileOps.newFolder(in: parent, named: name)
             sheet = nil
+            treeVersion += 1
             if isSearchResult { query = "" }
             pendingSelection = created
             refresh()
@@ -1167,6 +1225,7 @@ final class SearchModel {
 
     private func finishOperation(_ outcome: FileOps.Outcome, removing: Bool, select: URL? = nil) {
         busy = nil
+        followFolder()
         // The tag index follows: moved items keep their tags at the new place, copies carry
         // them too, and what went to the Trash is no longer listed under its tags.
         for (source, destination) in outcome.done {

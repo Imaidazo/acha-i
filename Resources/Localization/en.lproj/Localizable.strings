@@ -243,6 +243,7 @@
 "Remover esta etiqueta da lista (os arquivos que a têm continuam com ela)" = "Remove this tag from the list (files that have it keep it)";
 "Remover todos os duplicados" = "Remove All Duplicates";
 "Remover" = "Remove";
+"Renomear “%@”" = "Rename “%@”";
 "Renomear" = "Rename";
 "Renomear: Enter, ou um clique no item que já estava selecionado. Copiar, recortar e colar: ⌘C, ⌘X, ⌘V; recortar só move o arquivo no momento de colar. Arrastar e soltar: no mesmo disco move, para outro disco copia, e com ⌥ sempre copia. A barra de espaço mostra a prévia do item." = "Rename: Return, or a click on the item that was already selected. Copy, cut and paste: ⌘C, ⌘X, ⌘V; cut only moves the file when you paste. Drag and drop: same disk moves, another disk copies, and ⌥ always copies. The space bar shows a preview of the item.";
 "Roxo" = "Purple";
@@ -309,4 +310,5 @@
 "é o mesmo arquivo no disco (link)" = "is the same file on disk (link)";
 "“%@” está em uso" = "“%@” is in use";
 "“%@” foi aberto no app dele. Use ⌘P lá para imprimir." = "“%@” was opened in its app. Use ⌘P there to print.";
+"“%@” é uma pasta essencial do Mac: não pode ser renomeada, movida nem ir para a Lixeira." = "“%@” is a folder the Mac needs: it cannot be renamed, moved or put in the Trash.";
 "… e mais %@ pastas" = "… and %@ more folders";
