@@ -141,7 +141,7 @@ import Testing
         let data = Data(repeating: 7, count: 100_000)
         let paths = ["fotos/praia.jpg", "app/.git/HEAD", "app/assets/praia.jpg",
                      "unity/ProjectSettings/x.asset", "unity/Library/praia.jpg",
-                     "backups/gitea/praia.jpg", "repo.git/HEAD", "repo.git/objects/praia.jpg",
+                     "Backups.backupdb/mac/praia.jpg", "repo.git/HEAD", "repo.git/objects/praia.jpg",
                      "repo.git/refs/heads/main"]
         for path in paths {
             let url = root.appendingPathComponent(path)
@@ -150,7 +150,7 @@ import Testing
         }
         let photo = root.appendingPathComponent("fotos/praia.jpg")
         try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: 2_000_000_000)], ofItemAtPath: photo.path)
-        let inProjects = ["app/assets/praia.jpg", "unity/Library/praia.jpg", "backups/gitea/praia.jpg",
+        let inProjects = ["app/assets/praia.jpg", "unity/Library/praia.jpg", "Backups.backupdb/mac/praia.jpg",
                           "repo.git/objects/praia.jpg"].map { root.appendingPathComponent($0) }
         let places = Duplicates.ProtectedPlaces()
         #expect(inProjects.allSatisfy { places.root(of: $0) != nil })
@@ -162,6 +162,17 @@ import Testing
         #expect(!fm.fileExists(atPath: photo.path))
         #expect(inProjects.allSatisfy { fm.fileExists(atPath: $0.path) })
         #expect(out.skippedCount[.protected] == 3)
+    }
+
+    /// A folder merely called "backup" holds a person's files: a file downloaded twice there is
+    /// a real copy, found and removable like anywhere else (José, 06/12/2026).
+    @Test func aFolderCalledBackupIsNotProtected() throws {
+        let root = try folder(); defer { try? fm.removeItem(at: root) }
+        let file = root.appendingPathComponent("backup/Download/CNH 2.pdf")
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("pdf".utf8).write(to: file)
+        #expect(Duplicates.ProtectedPlaces().root(of: file) == nil)
+        #expect(Duplicates.ProtectedPlaces().root(of: root.appendingPathComponent("backups/x")) == nil)
     }
 
     @Test func homeFolderIsNeverAProject() {

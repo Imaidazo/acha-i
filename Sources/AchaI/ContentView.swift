@@ -959,7 +959,7 @@ struct StatusBar: View {
                 : String(localized: "\(groups.formatted()) grupos iguais · \(count.formatted()) arquivos · \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) a liberar · \(seconds) s")
             if !model.selection.isEmpty { text += " · " + String(localized: "\(model.selection.count.formatted()) selecionado(s)") }
             if model.protectedLeftOut > 0 {
-                text += " · " + String(localized: "\(model.protectedLeftOut.formatted()) de projetos e backups ficaram de fora")
+                text += " · " + String(localized: "\(model.protectedLeftOut.formatted()) de projetos e repositórios ficaram de fora")
             }
             if model.wasStopped { text += " · " + String(localized: "interrompida") }
             if count > model.rows.count { text += " · " + String(localized: "mostrando os primeiros \(model.rows.count.formatted())") }

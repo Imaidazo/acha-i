@@ -33,9 +33,11 @@ public enum Duplicates {
     }
 
     /// Folders whose files are never treated as spare copies: software projects (a `.git`, a
-    /// `package.json`, a Unity `ProjectSettings`…), git repositories kept as backups, and folders
-    /// called "backup". Two identical files there are both needed — removing "the copy" breaks
-    /// the project or the backup (05/12/2026: 12,811 files of projects went to the Trash).
+    /// `package.json`, a Unity `ProjectSettings`…), git repositories (Gitea's backups) and Time
+    /// Machine backups. Programs find their files by folder and name, not by contents: two
+    /// identical files there are usually both needed, and removing "the copy" breaks the project
+    /// or the backup (05/12/2026: 12,811 files of projects went to the Trash). Nobody can tell,
+    /// among thousands, which ones have a purpose — so none is offered (José, 06/12/2026).
     public final class ProtectedPlaces {
         static let markers = [".git", "Package.swift", "package.json", "pubspec.yaml", "Cargo.toml",
                               "build.gradle", "build.gradle.kts", "settings.gradle", "pom.xml", "go.mod",
@@ -44,7 +46,7 @@ public enum Duplicates {
 
         public init() {}
 
-        /// The project or backup folder that `file` lies in, if any.
+        /// The project or repository folder that `file` lies in, if any.
         public func root(of file: URL) -> String? {
             root(ofFolder: file.deletingLastPathComponent().path)
         }
@@ -69,7 +71,10 @@ public enum Duplicates {
             if folder == FileManager.default.homeDirectoryForCurrentUser.path
                 || (folder as NSString).deletingLastPathComponent == "/Volumes" { return false }
             let name = (folder as NSString).lastPathComponent.lowercased()
-            if name == "backup" || name == "backups" || name.hasSuffix(".backupdb") { return true }
+            // A folder merely called "backup" is a person's folder like any other: a file
+            // downloaded twice there is a real copy (José, 06/12/2026). Time Machine's is not:
+            // it links identical files on purpose.
+            if name.hasSuffix(".backupdb") { return true }
             let fm = FileManager.default
             if markers.contains(where: { fm.fileExists(atPath: folder + "/" + $0) }) { return true }
             // A bare git repository (how Gitea and backups keep them): HEAD, objects and refs.
@@ -94,7 +99,7 @@ public enum Duplicates {
         case sameFile = "é o mesmo arquivo no disco (link)"
         case unreadable = "não pôde ser lido"
         case gone = "não existe mais"
-        case protected = "faz parte de um projeto ou backup"
+        case protected = "faz parte de um projeto ou repositório"
 
         /// For people, in the language of the Mac (rawValue stays fixed for code and tests).
         public var description: String {
@@ -103,7 +108,7 @@ public enum Duplicates {
             case .sameFile: String(localized: "é o mesmo arquivo no disco (link)")
             case .unreadable: String(localized: "não pôde ser lido")
             case .gone: String(localized: "não existe mais")
-            case .protected: String(localized: "faz parte de um projeto ou backup")
+            case .protected: String(localized: "faz parte de um projeto ou repositório")
             }
         }
     }

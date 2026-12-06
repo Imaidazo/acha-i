@@ -11,8 +11,8 @@ enum Dialogs {
             : String(localized: "\(compared.formatted()) arquivos foram comparados em “\(folder)”.")
         if leftOut > 0 {
             text += "\n\n" + (leftOut == 1
-                ? String(localized: "1 arquivo dentro de projetos e backups não entra na comparação, para não ser removido por engano.")
-                : String(localized: "\(leftOut.formatted()) arquivos dentro de projetos e backups não entram na comparação, para não serem removidos por engano."))
+                ? String(localized: "1 arquivo dentro de projetos e repositórios não entra na comparação, para não ser removido por engano.")
+                : String(localized: "\(leftOut.formatted()) arquivos dentro de projetos e repositórios não entram na comparação, para não serem removidos por engano."))
         }
         if autoConfirm { print("aviso: nenhum duplicado ·", text.replacingOccurrences(of: "\n", with: " ")); return }
         let alert = NSAlert()
